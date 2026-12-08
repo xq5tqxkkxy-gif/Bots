@@ -36,6 +36,7 @@ SOURCES = {
         "igareck-mobile": mirrors(IG, "BLACK_VLESS_RUS_mobile.txt", True),
         "igareck-full":   mirrors(IG, "BLACK_VLESS_RUS.txt", True),
         "splate-vless":   mirrors(SPL, "subscriptions/vless.txt"),
+        "wifi-pool":      ["file:wifi-pool.txt"],      # curated list kept in the repo (re-tested every run)
     },
     "white": {
         "splate-white":   mirrors(SPL, "subscriptions/whitelist.txt"),
@@ -47,6 +48,7 @@ SOURCES = {
                            "https://codeberg.org/zieng2/wl/raw/branch/main/vless_universal.txt"],
         "apex-bs":        mirrors(APEX, "subs/main/alive_bs.txt"),
         "avia-ru-cidr":   mirrors(AVIA, "ru_configs.txt"),
+        "subzio-wl":      ["https://raw.githubusercontent.com/Subzio/subzio/main/WHITE_LIST_PROXY_COLLECTION.txt"],
     },
 }
 
@@ -70,6 +72,10 @@ def fetch(urls, timeout=25):
     last = None
     for u in urls:
         try:
+            if u.startswith("file:"):
+                data = open(os.path.join(HERE, u[5:]), encoding="utf-8", errors="replace").read()
+                if "://" in data: return data, "local/" + u[5:]
+                continue
             req = urllib.request.Request(u, headers=UA)
             data = urllib.request.urlopen(req, timeout=timeout).read().decode("utf-8", "replace")
             if "://" in data or len(data) > 50:
@@ -402,6 +408,12 @@ def collect(pool, log):
         except Exception as e:
             log(f"  [{pool}] {name}: FAILED {e}"); stats[name] = 0; continue
         lines = decode_sub(text)
+        if name in SCAN_ONLY and HOSTERS and HOSTERS.nets:
+            cs = [Cfg(l) for l in lines]
+            cs = [c for c in cs if not c.is_placeholder() and c.proto not in ("hysteria2", "hy2", "tuic")]
+            with cf.ThreadPoolExecutor(40) as ex:
+                ips = list(ex.map(lambda c: resolve(c.host), cs))
+            lines = [c.uri for c, ip in zip(cs, ips) if HOSTERS.cls(ip)]
         n = 0
         for l in lines:
             c = Cfg(l)
@@ -416,6 +428,33 @@ def collect(pool, log):
         stats[name] = n
         log(f"  [{pool}] {name}: {len(lines)} lines -> {n} new unique ({used.split('/')[2]}){' [RU-checked source]' if name in RU_CHECKED else ''}")
     return out
+
+HOSTER_ASNS = {"VK": [47764, 47541, 28709, 57973, 62033], "YANDEX": [13238, 200350, 208722, 44534], "CDNVIDEO": [57363]}
+SCAN_ONLY = {"subzio-wl"}      # huge foreign-heavy lists: keep only entries hosted in VK / Yandex / CDNvideo ranges
+HOSTERS = None
+# entry IPs confirmed working by the user on Tele2 whitelist LTE (Aksay, 2026-12-09): best first
+CONFIRMED = ["185.86.147.158", "185.86.147.204"]
+
+class Hosters:
+    """Prefixes of the hosters that are whitelisted by mobile operators (from RIPEstat). Empty if unavailable."""
+    def __init__(self):
+        self.nets = []
+        for k, asns in HOSTER_ASNS.items():
+            for a in asns:
+                try:
+                    d = json.load(urllib.request.urlopen(urllib.request.Request(
+                        f"https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS{a}", headers=UA), timeout=25))["data"]["prefixes"]
+                    for p in d:
+                        if ":" not in p["prefix"]: self.nets.append((k, ipaddress.ip_network(p["prefix"])))
+                except Exception as e:
+                    print(f"  hoster prefixes AS{a} unavailable: {e}", file=sys.stderr)
+    def cls(self, ip):
+        if not ip or not self.nets: return None
+        try: a = ipaddress.ip_address(ip)
+        except ValueError: return None
+        for k, n in self.nets:
+            if a.version == 4 and a in n: return k
+        return None
 
 class Cidr:
     def __init__(self):
@@ -540,8 +579,18 @@ def pick_white(cands, good, geo, cidr, n, log):
         c.ru_src = bool(c.sources & RU_CHECKED)
         c.real = id(c) in good_set
         c.how = None
-        if c.real and (c.ru_entry or c.ru_src):
+        c.hoster = HOSTERS.cls(ip) if HOSTERS else None
+        sec = (c.q.get("security") if c.proto in ("vless", "trojan") else ("tls" if c.vm and c.vm.get("tls") in ("tls", True) else "none")) or ("tls" if c.proto == "trojan" else "none")
+        # tier 0 = whitelisted hoster + inside white-list CIDRs + genuine TLS (the type confirmed on Tele2: VK Cloud 185.86.147.x ws+tls)
+        c.tier = (0 if (c.hoster and c.in_cidr and sec == "tls") else 1 if (c.hoster and c.in_cidr) else
+                  2 if c.hoster else 3 if c.in_cidr else 4)
+        if c.real and (c.ru_entry or c.ru_src or c.hoster):
             c.how = "real"
+        elif c.hoster and c.in_cidr:
+            tcp, tls = tcp_tls_probe(c)
+            c.tls_ok = tls
+            if tcp:
+                c.how = "hoster+tcp" + ("+tls" if tls else "")
         elif c.ru_src:
             tcp, tls = tcp_tls_probe(c)
             c.tls_ok = tls
@@ -552,7 +601,7 @@ def pick_white(cands, good, geo, cidr, n, log):
     log(f"  whitelist acceptance: real-test {sum(1 for c in acc if c.how=='real')}, "
         f"RU-source+TCP {sum(1 for c in acc if c.how!='real')} of {len(cands)} candidates")
     def key(c):
-        return (0 if c.t2 else 1, 0 if c.in_cidr else 1, 0 if c.how == "real" else 1, -len(c.sources),
+        return (0 if c.t2 else 1, CONFIRMED.index(c.entry_ip) if c.entry_ip in CONFIRMED else 99, c.tier, 0 if c.how == "real" else 1, -len(c.sources),
                 0 if getattr(c, "tls_ok", None) else 1, c.lat if getattr(c, "lat", None) else 99999)
     acc.sort(key=key)
     chosen, hosts = [], collections.Counter()
@@ -570,7 +619,7 @@ HAPP_TEMPLATE = json.loads(r'''{"log":{"loglevel":"warning"},"dns":{"hosts":{"lo
 
 RU_DIRECT_DOMAINS = ["geosite:category-ru", "domain:ru", "domain:su", "domain:xn--p1ai"]
 
-def _base_config(remarks, outbounds, routing_final, desc=None, observatory=None, balancers=None):
+def _base_config(remarks, outbounds, routing_final, desc=None, observatory=None, balancers=None, lte=False):
     """Happ JSON config = igareck's Happ wrapper (HAPP_TEMPLATE) + our outbounds/balancer/observatory."""
     t = copy.deepcopy(HAPP_TEMPLATE)
     cfg = {"remarks": remarks}
@@ -584,10 +633,20 @@ def _base_config(remarks, outbounds, routing_final, desc=None, observatory=None,
         if rule.get("balancerTag") == "igareck-auto":        # the template's "send through the proxy" rules
             rule.pop("balancerTag")
             rule.update(routing_final)
+    if lte:
+        # Whitelist mode: nothing may depend on foreign IPs outside the proxy. No geoip lookups, no local DNS resolution of
+        # foreign names, Xray's own DNS = Yandex 77.88.8.8 (whitelisted); all other names are resolved by the proxy node.
+        cfg["dns"] = {"queryStrategy": "UseIPv4", "servers": ["77.88.8.8"]}
+        routing = {"domainStrategy": "AsIs", "rules": [
+            {"type": "field", "inboundTag": ["dns-in"], "outboundTag": "dns-out"},
+            {"type": "field", "ip": ["geoip:private"], "outboundTag": "direct"},
+            {"type": "field", "domain": RU_DIRECT_DOMAINS, "outboundTag": "direct"},
+            dict({"type": "field", "network": "tcp,udp"}, **routing_final)]}
+        if balancers: routing["balancers"] = balancers
     cfg["routing"] = routing
     return cfg
 
-def auto_profile(remarks, cfgs, desc, pin=False, probe_interval="3m"):
+def auto_profile(remarks, cfgs, desc, pin=False, probe_interval="3m", lte=False):
     """One Happ/Xray JSON config with many outbounds + leastPing balancer driven by the observatory."""
     obs, tags = [], []
     for i, c in enumerate(cfgs, 1):
@@ -596,10 +655,10 @@ def auto_profile(remarks, cfgs, desc, pin=False, probe_interval="3m"):
     return _base_config(remarks, obs, {"balancerTag": "auto"}, desc,
         observatory={"subjectSelector": ["srv-"], "probeUrl": "https://www.gstatic.com/generate_204",
                      "probeInterval": probe_interval, "enableConcurrency": True},
-        balancers=[{"tag": "auto", "selector": ["srv-"], "strategy": {"type": "leastPing"}, "fallbackTag": tags[0]}])
+        balancers=[{"tag": "auto", "selector": ["srv-"], "strategy": {"type": "leastPing"}, "fallbackTag": tags[0]}], lte=lte)
 
-def single_profile(remarks, c, desc=None):
-    return _base_config(remarks, [c.outbound("proxy")], {"outboundTag": "proxy"}, desc)
+def single_profile(remarks, c, desc=None, lte=False):
+    return _base_config(remarks, [c.outbound("proxy")], {"outboundTag": "proxy"}, desc, lte=lte)
 
 
 def fragment_profile(now):
@@ -648,8 +707,8 @@ def main():
     ap.add_argument("--out", default="vladimir-vpn.txt")
     ap.add_argument("--report", default="selection-report.json")
     ap.add_argument("--n", type=int, default=10, help="Wi-Fi servers")
-    ap.add_argument("--n-white", type=int, default=20, help="whitelist servers")
-    ap.add_argument("--auto-wifi", type=int, default=200, help="max servers in the AUTO Wi-Fi profile")
+    ap.add_argument("--n-white", type=int, default=30, help="whitelist servers")
+    ap.add_argument("--auto-wifi", type=int, default=300, help="max servers in the AUTO Wi-Fi profile")
     ap.add_argument("--auto-white-extra", type=int, default=80, help="non-CIDR RU-source servers appended to the LTE profile")
     ap.add_argument("--auto-white", type=int, default=300, help="max servers in the AUTO LTE (whitelist) profile")
     ap.add_argument("--auto-out", default="vladimir-vpn-auto.json")
@@ -668,6 +727,9 @@ def main():
     log("xray: " + subprocess.run([xray, "version"], capture_output=True, text=True).stdout.splitlines()[0])
     geo = Geo(os.path.join(HERE, "bin"))
     cidr = Cidr()
+    global HOSTERS
+    HOSTERS = Hosters()
+    log(f"whitelisted-hoster prefixes (VK/Yandex/CDNvideo): {len(HOSTERS.nets)}")
     log(f"operator white-list CIDRs loaded: {len(cidr.nets)}")
     white_keys = set()
     # ---- whitelist pool first: its servers are not reused for Wi-Fi
@@ -695,6 +757,8 @@ def main():
         elif c.how != "real": detail += " (RU-источник)"
         lab = f"📱 Белые списки {k:02d}" + (" (T2)" if c.t2 else "") + (f" · {detail}" if detail.strip() else "")
         lines.append(c.renamed(lab)); report.append((lab, c, "white"))
+    order = sorted(range(len(lines)), key=lambda i: report[i][2] != "white")      # whitelist (LTE) entries first
+    lines = [lines[i] for i in order]; report = [report[i] for i in order]
     ann = (f"Обновлено {now:%d.%m.%Y %H:%M} МСК · WiFi {len(w_ch)}/{args.n} · Белые списки {len(b_ch)}/{args.n_white} "
            f"(проверены тестом: {n_real}, по RU-источнику+TCP: {len(b_ch)-n_real}). Тесты идут из-за границы: для белых списков РФ это не гарантия.")
     header = [f"#profile-title: {args.title}", "#profile-update-interval: 1",
@@ -719,23 +783,33 @@ def main():
     # LTE profile: entry IP must sit in the operators' white-list CIDRs (or be RU by GeoIP) -- foreign IPs are cut off
     # by CIDR white lists no matter how well they test from abroad. A few RU-source servers outside the CIDR list
     # are appended after them as a last resort.
-    in_wl = [c for c in white_acc if c.in_cidr or c.entry_iso == "RU"]
-    other = [c for c in white_acc if c not in in_wl][:args.auto_white_extra]
+    g_star = [c for c in white_acc if c.tier == 0][:args.group_size]
+    g_host = [c for c in white_acc if c.tier in (1, 2)][:args.group_size]
+    in_wl = [c for c in white_acc if c.tier == 3 or (c.tier == 4 and c.entry_iso == "RU")]
+    other = [c for c in white_acc if c.tier == 4 and c not in in_wl][:args.auto_white_extra]
     auto_white_cfgs = (in_wl + other)[:args.auto_white]
     jprofiles = []
-    def add_groups(base, cfgs, desc, pin):
+    def add_groups(base, cfgs, desc, pin, gsize=None):
         if len(cfgs) < 3: return
-        ng = max(1, round(len(cfgs) / args.group_size)); size = -(-len(cfgs) // ng)
+        ng = max(1, round(len(cfgs) / (gsize or args.group_size))); size = -(-len(cfgs) // ng)
         groups = [cfgs[i:i + size] for i in range(0, len(cfgs), size)]
         for gi, grp in enumerate(groups, 1):
             name = base if len(groups) == 1 else base.replace("АВТО ", f"АВТО-{gi} ", 1)
             jprofiles.append(auto_profile(name, grp, f"{desc}: {len(grp)} серверов (группа {gi}/{len(groups)}), обновлено {now:%d.%m %H:%M} МСК",
-                                          pin=pin, probe_interval="1m"))
-    add_groups("🌐 АВТО Wi-Fi", auto_wifi_cfgs, "авто-выбор лучшего по пингу", False)
-    add_groups("📱 АВТО LTE (белые списки)", auto_white_cfgs, "авто-выбор для белых списков", True)
+                                          pin=pin, probe_interval="1m", lte=pin))
+    add_groups("🌐 АВТО Wi-Fi", auto_wifi_cfgs, "авто-выбор лучшего по пингу", False, gsize=30)
+    star = []
+    if g_star:
+        star.append(auto_profile("📱 ★ АВТО LTE: реле VK/Яндекс", g_star,
+            f"{len(g_star)} реле в сетях VK/Яндекс с TLS (тип, подтверждённый на Tele2), обновлено {now:%d.%m %H:%M} МСК", pin=True, probe_interval="1m", lte=True))
+    if len(g_host) >= 2:
+        jprofiles.append(auto_profile("📱 АВТО LTE-2: VK/Яндекс прочие", g_host,
+            f"{len(g_host)} серверов в сетях VK/Яндекс (reality/xhttp и др.), обновлено {now:%d.%m %H:%M} МСК", pin=True, probe_interval="1m", lte=True))
+    add_groups("📱 АВТО LTE (прочие белые)", auto_white_cfgs, "авто-выбор для белых списков", True)
+    jprofiles[:0] = star
     jprofiles.append(fragment_profile(now))          # 3rd entry: "⚡ Wi-Fi без VPN" (no proxy, DPI fragmentation)
     for (lab, c, pool), line in zip(report, lines):
-        jprofiles.append(single_profile(lab, c))
+        jprofiles.append(single_profile(lab, c, lte=(pool == "white")))
     json.dump(jprofiles, open(args.auto_out, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
     rep["auto_wifi_servers"] = len(auto_wifi_cfgs); rep["auto_white_servers"] = len(auto_white_cfgs)
     rep["auto_white_real_tested"] = sum(1 for c in auto_white_cfgs if c.how == "real")

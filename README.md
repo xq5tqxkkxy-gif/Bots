@@ -7,7 +7,7 @@ Two subscriptions are published (both rebuilt hourly):
 
 | File | Format | What's inside |
 |---|---|---|
-| `vladimir-vpn-auto.json` | Happ **JSON array** of full Xray configs | `🌐 АВТО Wi-Fi` (up to 50 servers), `📱 АВТО LTE-1…N (белые списки)` (groups of ~25, all accepted whitelist candidates, CIDR-whitelisted entry IPs first), `⚡ Wi-Fi без VPN` (3rd) + the same 10 + 20 individual servers |
+| `vladimir-vpn-auto.json` | Happ **JSON array** of full Xray configs | `📱 ★ АВТО LTE: реле VK/Яндекс` (first), `📱 АВТО LTE-2`, `🌐 АВТО-1…N Wi-Fi` (groups of ~30), more LTE groups, `⚡ Wi-Fi без VPN` (3rd) + the same 10 + 20 individual servers |
 | `vladimir-vpn.txt` | plain list of `vless://…` links | the 10 Wi-Fi + 20 whitelist servers only (no AUTO) |
 
 A subscription body is either a text list or a JSON array — they cannot be mixed in one URL, so use the JSON one for AUTO.
@@ -47,6 +47,17 @@ Label `📱 Белые списки NN (T2)` is used only if a source itself mar
 found so far does**.
 
 If fewer than 8 servers pass in total, the previous file is kept untouched.
+
+## Tele2 whitelist finding (2026-12-09, Aksay)
+
+On Tele2 LTE in whitelist mode only two entries answered: `185.86.147.158:443` (ws+tls, sni portal.rerowros.ru, 648 ms) and
+`185.86.147.204:14443` (ws+tls, sni ras.rtkdvbr.cc). Both are VK Cloud (AS47764, `*.mcs.mail.ru`) **and** inside the operator
+white-list CIDRs. Other VK-hosted servers *outside* the CIDR list, and CIDR-listed servers of other hosters, did not work.
+So `selector.py` now ranks whitelist candidates by tier: 0 = whitelisted hoster (VK/Yandex/CDNvideo ASN prefixes from RIPEstat)
++ in CIDR + genuine TLS, 1 = hoster + CIDR, 2 = hoster, 3 = CIDR only, 4 = rest; the two confirmed IPs are pinned first.
+Extra source `subzio-wl` is scanned and only VK/Yandex/CDNvideo-hosted entries are kept. The LTE profiles use a
+whitelist-safe wrapper (`domainStrategy AsIs`, no geoip, Yandex DNS 77.88.8.8, everything else resolved by the proxy).
+`wifi-pool.txt` is a curated Wi-Fi source (re-tested every run).
 
 ## Happ wrapper
 
