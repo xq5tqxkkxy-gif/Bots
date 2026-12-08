@@ -10,7 +10,7 @@ hysteria2/tuic/others are UDP/QUIC and are skipped (not testable with this metho
 Tests run from wherever this script runs (outside Russia on GitHub Actions / the box),
 so whitelist effectiveness inside Russian mobile networks is NOT verified.
 """
-import argparse, base64, collections, concurrent.futures as cf, datetime, json, os, re
+import argparse, copy, base64, collections, concurrent.futures as cf, datetime, json, os, re
 import bisect, ipaddress, shutil, socket, ssl, subprocess, sys, tempfile, time, urllib.parse, urllib.request, zipfile, statistics
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -552,7 +552,7 @@ def pick_white(cands, good, geo, cidr, n, log):
     log(f"  whitelist acceptance: real-test {sum(1 for c in acc if c.how=='real')}, "
         f"RU-source+TCP {sum(1 for c in acc if c.how!='real')} of {len(cands)} candidates")
     def key(c):
-        return (0 if c.t2 else 1, 0 if c.how == "real" else 1, 0 if c.in_cidr else 1, -len(c.sources),
+        return (0 if c.t2 else 1, 0 if c.in_cidr else 1, 0 if c.how == "real" else 1, -len(c.sources),
                 0 if getattr(c, "tls_ok", None) else 1, c.lat if getattr(c, "lat", None) else 99999)
     acc.sort(key=key)
     chosen, hosts = [], collections.Counter()
@@ -564,27 +564,30 @@ def pick_white(cands, good, geo, cidr, n, log):
     return chosen, acc
 
 
+# Wrapper (dns / inbounds / routing rules) copied from igareck/vpn-configs-for-russia Export/Happ/RU_DIRECT/*_Happ_rudirect.json,
+# a JSON structure that is known to work in Happ. Nodes, observatory and balancer are replaced by ours.
+HAPP_TEMPLATE = json.loads(r'''{"log":{"loglevel":"warning"},"dns":{"hosts":{"localhost":"127.0.0.1","dns.google":["8.8.8.8","8.8.4.4"],"dns.quad9.net":["9.9.9.9","149.112.112.112"],"dns.adguard-dns.com":["94.140.14.14","94.140.15.15"],"freedns.controld.com":["76.76.2.0","76.76.10.0"],"dns.mullvad.net":["194.242.2.2"],"cloudflare-dns.com":["1.1.1.1","1.0.0.1"],"doh.opendns.com":["208.67.222.222","208.67.220.220"],"doh.libredns.gr":["116.202.176.26"],"doh.dns4all.eu":["194.0.5.3"],"wikimedia-dns.org":["185.71.138.138"],"dns.hostux.net":["46.226.108.173","46.226.109.82"],"blank.dnsforge.de":["138.199.149.249","78.47.71.194"]},"servers":[{"address":"tcp+local://8.8.8.8:53","domains":["full:dns.google","full:dns.quad9.net","full:dns.adguard-dns.com","full:freedns.controld.com","full:dns.mullvad.net","full:cloudflare-dns.com","full:doh.opendns.com","full:doh.libredns.gr","full:doh.dns4all.eu","full:wikimedia-dns.org","full:dns.hostux.net","full:blank.dnsforge.de"],"skipFallback":true,"queryStrategy":"UseIPv4","timeoutMs":4000},{"address":"tcp+local://8.8.4.4:53","domains":["full:dns.google","full:dns.quad9.net","full:dns.adguard-dns.com","full:freedns.controld.com","full:dns.mullvad.net","full:cloudflare-dns.com","full:doh.opendns.com","full:doh.libredns.gr","full:doh.dns4all.eu","full:wikimedia-dns.org","full:dns.hostux.net","full:blank.dnsforge.de"],"skipFallback":true,"queryStrategy":"UseIPv4","timeoutMs":4000},{"address":"tcp+local://9.9.9.9:53","domains":["full:dns.google","full:dns.quad9.net","full:dns.adguard-dns.com","full:freedns.controld.com","full:dns.mullvad.net","full:cloudflare-dns.com","full:doh.opendns.com","full:doh.libredns.gr","full:doh.dns4all.eu","full:wikimedia-dns.org","full:dns.hostux.net","full:blank.dnsforge.de"],"skipFallback":true,"queryStrategy":"UseIPv4","timeoutMs":4000},{"address":"tcp+local://94.140.14.14:53","domains":["full:dns.google","full:dns.quad9.net","full:dns.adguard-dns.com","full:freedns.controld.com","full:dns.mullvad.net","full:cloudflare-dns.com","full:doh.opendns.com","full:doh.libredns.gr","full:doh.dns4all.eu","full:wikimedia-dns.org","full:dns.hostux.net","full:blank.dnsforge.de"],"skipFallback":true,"queryStrategy":"UseIPv4","timeoutMs":4000},{"address":"tcp+local://76.76.2.0:53","domains":["full:dns.google","full:dns.quad9.net","full:dns.adguard-dns.com","full:freedns.controld.com","full:dns.mullvad.net","full:cloudflare-dns.com","full:doh.opendns.com","full:doh.libredns.gr","full:doh.dns4all.eu","full:wikimedia-dns.org","full:dns.hostux.net","full:blank.dnsforge.de"],"skipFallback":true,"queryStrategy":"UseIPv4","timeoutMs":4000},{"address":"tcp+local://76.76.10.0:53","domains":["full:dns.google","full:dns.quad9.net","full:dns.adguard-dns.com","full:freedns.controld.com","full:dns.mullvad.net","full:cloudflare-dns.com","full:doh.opendns.com","full:doh.libredns.gr","full:doh.dns4all.eu","full:wikimedia-dns.org","full:dns.hostux.net","full:blank.dnsforge.de"],"skipFallback":true,"queryStrategy":"UseIPv4","timeoutMs":4000},{"address":"tcp+local://1.0.0.1:53","domains":["full:dns.google","full:dns.quad9.net","full:dns.adguard-dns.com","full:freedns.controld.com","full:dns.mullvad.net","full:cloudflare-dns.com","full:doh.opendns.com","full:doh.libredns.gr","full:doh.dns4all.eu","full:wikimedia-dns.org","full:dns.hostux.net","full:blank.dnsforge.de"],"skipFallback":true,"queryStrategy":"UseIPv4","timeoutMs":4000},{"address":"tcp+local://1.1.1.1:53","domains":["full:dns.google","full:dns.quad9.net","full:dns.adguard-dns.com","full:freedns.controld.com","full:dns.mullvad.net","full:cloudflare-dns.com","full:doh.opendns.com","full:doh.libredns.gr","full:doh.dns4all.eu","full:wikimedia-dns.org","full:dns.hostux.net","full:blank.dnsforge.de"],"skipFallback":true,"queryStrategy":"UseIPv4","timeoutMs":4000},{"address":"tcp+local://208.67.220.220:53","domains":["full:dns.google","full:dns.quad9.net","full:dns.adguard-dns.com","full:freedns.controld.com","full:dns.mullvad.net","full:cloudflare-dns.com","full:doh.opendns.com","full:doh.libredns.gr","full:doh.dns4all.eu","full:wikimedia-dns.org","full:dns.hostux.net","full:blank.dnsforge.de"],"skipFallback":true,"queryStrategy":"UseIPv4","timeoutMs":4000},{"address":"tcp+local://208.67.222.222:53","domains":["full:dns.google","full:dns.quad9.net","full:dns.adguard-dns.com","full:freedns.controld.com","full:dns.mullvad.net","full:cloudflare-dns.com","full:doh.opendns.com","full:doh.libredns.gr","full:doh.dns4all.eu","full:wikimedia-dns.org","full:dns.hostux.net","full:blank.dnsforge.de"],"skipFallback":true,"queryStrategy":"UseIPv4","timeoutMs":4000},"https://dns.google/dns-query","https://dns.quad9.net/dns-query","https://dns.adguard-dns.com/dns-query","https://freedns.controld.com/p0","https://dns.mullvad.net/dns-query","https://cloudflare-dns.com/dns-query","https://doh.opendns.com/dns-query","https://doh.libredns.gr/dns-query","https://doh.dns4all.eu/dns-query","https://wikimedia-dns.org/dns-query","https://dns.hostux.net/dns-query","https://blank.dnsforge.de/dns-query"],"queryStrategy":"UseIPv4","disableCache":false,"serveStale":true,"useSystemHosts":true,"enableParallelQuery":true,"tag":"dns-remote","disableFallbackIfMatch":true},"inbounds":[{"tag":"socks-in","listen":"127.0.0.1","port":10808,"protocol":"socks","settings":{"auth":"noauth","udp":true},"sniffing":{"enabled":true,"destOverride":["http","tls","quic"],"metadataOnly":false}},{"tag":"http-in","listen":"127.0.0.1","port":10809,"protocol":"http","settings":{},"sniffing":{"enabled":true,"destOverride":["http","tls","quic"],"metadataOnly":false}},{"tag":"dns-in","listen":"127.0.0.1","port":10853,"protocol":"dokodemo-door","settings":{"address":"1.1.1.1","port":53,"network":"tcp,udp"}}],"routing":{"domainStrategy":"IPIfNonMatch","domainMatcher":"hybrid","rules":[{"type":"field","inboundTag":["dns-remote"],"balancerTag":"igareck-auto"},{"type":"field","inboundTag":["dns-in"],"outboundTag":"dns-out"},{"type":"field","domain":["full:localhost","domain:local","domain:lan","regexp:^[^.]+$"],"outboundTag":"direct"},{"type":"field","ip":["127.0.0.0/8","10.0.0.0/8","172.16.0.0/12","192.168.0.0/16","169.254.0.0/16","100.64.0.0/10","::1/128","fc00::/7","fe80::/10"],"outboundTag":"direct"},{"type":"field","domain":["domain:ru","domain:xn--p1ai","geosite:category-ru"],"outboundTag":"direct"},{"type":"field","ip":["geoip:ru"],"outboundTag":"direct"},{"type":"field","network":"tcp,udp","balancerTag":"igareck-auto"}]},"extra_outbounds":[{"tag":"direct","protocol":"freedom","settings":{"domainStrategy":"UseIPv4"}},{"tag":"block","protocol":"blackhole","settings":{"response":{"type":"http"}}},{"tag":"dns-out","protocol":"dns","settings":{"network":"tcp,udp"}}]}''')
+
 RU_DIRECT_DOMAINS = ["geosite:category-ru", "domain:ru", "domain:su", "domain:xn--p1ai"]
 
 def _base_config(remarks, outbounds, routing_final, desc=None, observatory=None, balancers=None):
+    """Happ JSON config = igareck's Happ wrapper (HAPP_TEMPLATE) + our outbounds/balancer/observatory."""
+    t = copy.deepcopy(HAPP_TEMPLATE)
     cfg = {"remarks": remarks}
     if desc: cfg["meta"] = {"serverDescription": desc}
-    cfg["log"] = {"loglevel": "warning"}
-    cfg["inbounds"] = [{"tag": "socks-in", "listen": "127.0.0.1", "port": 10808, "protocol": "socks",
-                        "settings": {"auth": "noauth", "udp": True},
-                        "sniffing": {"enabled": True, "destOverride": ["http", "tls", "quic"], "routeOnly": True}}]
-    cfg["outbounds"] = outbounds + [{"tag": "direct", "protocol": "freedom"}, {"tag": "block", "protocol": "blackhole"}]
+    cfg["log"], cfg["dns"], cfg["inbounds"] = t["log"], t["dns"], t["inbounds"]
+    cfg["outbounds"] = outbounds + t["extra_outbounds"]
     if observatory: cfg["observatory"] = observatory
-    routing = {"domainStrategy": "AsIs"}
-    if balancers: routing["balancers"] = balancers
-    routing["rules"] = [
-        {"type": "field", "ip": ["geoip:private"], "outboundTag": "direct"},
-        {"type": "field", "domain": RU_DIRECT_DOMAINS, "outboundTag": "direct"},
-        dict({"type": "field", "network": "tcp,udp"}, **routing_final)]
+    routing = t["routing"]
+    if balancers: routing = dict(routing, balancers=balancers)
+    for rule in routing["rules"]:
+        if rule.get("balancerTag") == "igareck-auto":        # the template's "send through the proxy" rules
+            rule.pop("balancerTag")
+            rule.update(routing_final)
     cfg["routing"] = routing
     return cfg
 
-def auto_profile(remarks, cfgs, desc, pin=False, probe_interval="1m"):
+def auto_profile(remarks, cfgs, desc, pin=False, probe_interval="3m"):
     """One Happ/Xray JSON config with many outbounds + leastPing balancer driven by the observatory."""
     obs, tags = [], []
     for i, c in enumerate(cfgs, 1):
@@ -646,9 +649,11 @@ def main():
     ap.add_argument("--report", default="selection-report.json")
     ap.add_argument("--n", type=int, default=10, help="Wi-Fi servers")
     ap.add_argument("--n-white", type=int, default=20, help="whitelist servers")
-    ap.add_argument("--auto-wifi", type=int, default=50, help="max servers in the AUTO Wi-Fi profile")
-    ap.add_argument("--auto-white", type=int, default=60, help="max servers in the AUTO LTE (whitelist) profile")
+    ap.add_argument("--auto-wifi", type=int, default=200, help="max servers in the AUTO Wi-Fi profile")
+    ap.add_argument("--auto-white-extra", type=int, default=80, help="non-CIDR RU-source servers appended to the LTE profile")
+    ap.add_argument("--auto-white", type=int, default=300, help="max servers in the AUTO LTE (whitelist) profile")
     ap.add_argument("--auto-out", default="vladimir-vpn-auto.json")
+    ap.add_argument("--group-size", type=int, default=25, help="servers per LTE AUTO group")
     ap.add_argument("--timeout", type=int, default=8)
     ap.add_argument("--tries", type=int, default=3)
     ap.add_argument("--min-ok", type=int, default=2)
@@ -711,14 +716,23 @@ def main():
                         "asn": (c.info[1] if c.info else None), "ip": (c.info[2] if c.info else None)} for lab, c, pool in report]}
     # ---- AUTO profiles (Happ JSON subscription: array of full Xray configs)
     auto_wifi_cfgs = sorted(wifi_pool, key=lambda c: c.lat)[:args.auto_wifi]
-    auto_white_cfgs = white_acc[:args.auto_white]            # already ranked: real-test first, then RU-source+TCP
+    # LTE profile: entry IP must sit in the operators' white-list CIDRs (or be RU by GeoIP) -- foreign IPs are cut off
+    # by CIDR white lists no matter how well they test from abroad. A few RU-source servers outside the CIDR list
+    # are appended after them as a last resort.
+    in_wl = [c for c in white_acc if c.in_cidr or c.entry_iso == "RU"]
+    other = [c for c in white_acc if c not in in_wl][:args.auto_white_extra]
+    auto_white_cfgs = (in_wl + other)[:args.auto_white]
     jprofiles = []
-    if len(auto_wifi_cfgs) >= 3:
-        jprofiles.append(auto_profile("🌐 АВТО Wi-Fi", auto_wifi_cfgs,
-                         f"авто-выбор лучшего по пингу из {len(auto_wifi_cfgs)} серверов, обновлено {now:%d.%m %H:%M} МСК"))
-    if len(auto_white_cfgs) >= 3:
-        jprofiles.append(auto_profile("📱 АВТО LTE (белые списки)", auto_white_cfgs,
-                         f"авто-выбор из {len(auto_white_cfgs)} серверов для белых списков, обновлено {now:%d.%m %H:%M} МСК", pin=True))
+    def add_groups(base, cfgs, desc, pin):
+        if len(cfgs) < 3: return
+        ng = max(1, round(len(cfgs) / args.group_size)); size = -(-len(cfgs) // ng)
+        groups = [cfgs[i:i + size] for i in range(0, len(cfgs), size)]
+        for gi, grp in enumerate(groups, 1):
+            name = base if len(groups) == 1 else base.replace("АВТО ", f"АВТО-{gi} ", 1)
+            jprofiles.append(auto_profile(name, grp, f"{desc}: {len(grp)} серверов (группа {gi}/{len(groups)}), обновлено {now:%d.%m %H:%M} МСК",
+                                          pin=pin, probe_interval="1m"))
+    add_groups("🌐 АВТО Wi-Fi", auto_wifi_cfgs, "авто-выбор лучшего по пингу", False)
+    add_groups("📱 АВТО LTE (белые списки)", auto_white_cfgs, "авто-выбор для белых списков", True)
     jprofiles.append(fragment_profile(now))          # 3rd entry: "⚡ Wi-Fi без VPN" (no proxy, DPI fragmentation)
     for (lab, c, pool), line in zip(report, lines):
         jprofiles.append(single_profile(lab, c))

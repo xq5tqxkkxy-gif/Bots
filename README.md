@@ -7,7 +7,7 @@ Two subscriptions are published (both rebuilt hourly):
 
 | File | Format | What's inside |
 |---|---|---|
-| `vladimir-vpn-auto.json` | Happ **JSON array** of full Xray configs | `🌐 АВТО Wi-Fi` (up to 50 servers), `📱 АВТО LTE (белые списки)` (up to 60 candidates), `⚡ Wi-Fi без VPN` (3rd) + the same 10 + 20 individual servers |
+| `vladimir-vpn-auto.json` | Happ **JSON array** of full Xray configs | `🌐 АВТО Wi-Fi` (up to 50 servers), `📱 АВТО LTE-1…N (белые списки)` (groups of ~25, all accepted whitelist candidates, CIDR-whitelisted entry IPs first), `⚡ Wi-Fi без VPN` (3rd) + the same 10 + 20 individual servers |
 | `vladimir-vpn.txt` | plain list of `vless://…` links | the 10 Wi-Fi + 20 whitelist servers only (no AUTO) |
 
 A subscription body is either a text list or a JSON array — they cannot be mixed in one URL, so use the JSON one for AUTO.
@@ -47,6 +47,14 @@ Label `📱 Белые списки NN (T2)` is used only if a source itself mar
 found so far does**.
 
 If fewer than 8 servers pass in total, the previous file is kept untouched.
+
+## Happ wrapper
+
+All JSON profiles reuse the dns / inbounds / routing wrapper of igareck's `Export/Happ/RU_DIRECT/*_Happ_rudirect.json`
+(a structure known to work in Happ); only the outbounds, the observatory and the balancer are ours. LTE profiles keep
+only servers whose entry IP is in the operators' white-list CIDRs (plus a few RU-source ones as a last resort), ranked
+CIDR-first, then real-test pass. The workflow pushes with `git pull --rebase` + retry, so a manual run no longer
+loses the race against the scheduled one.
 
 ## ⚡ Wi-Fi без VPN (no proxy)
 
