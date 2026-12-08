@@ -11,7 +11,7 @@ Tests run from wherever this script runs (outside Russia on GitHub Actions / the
 so whitelist effectiveness inside Russian mobile networks is NOT verified.
 """
 import argparse, base64, collections, concurrent.futures as cf, datetime, json, os, re
-import shutil, socket, subprocess, sys, tempfile, time, urllib.parse, urllib.request, zipfile, statistics
+import bisect, ipaddress, shutil, socket, ssl, subprocess, sys, tempfile, time, urllib.parse, urllib.request, zipfile, statistics
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 UA = {"User-Agent": "Mozilla/5.0 (selector)"}
@@ -27,6 +27,10 @@ def mirrors(repo, path, gitlab=False):
         u.append(f"https://gitlab.com/{repo}/-/raw/main/{path}")
     return u
 
+ZIENG = "zieng2/wl"
+APEX = "Diversan313/apex-parser"
+AVIA = "aviamastersgh/vpn-free-russia"
+
 SOURCES = {
     "wifi": {
         "igareck-mobile": mirrors(IG, "BLACK_VLESS_RUS_mobile.txt", True),
@@ -37,8 +41,25 @@ SOURCES = {
         "splate-white":   mirrors(SPL, "subscriptions/whitelist.txt"),
         "kizyak-v8":      mirrors(KIZ, "kizyakbeta8.txt"),
         "igareck-cidr":   mirrors(IG, "WHITE-CIDR-RU-all.txt", True),
+        "igareck-mobile-wl": mirrors(IG, "Vless-Reality-White-Lists-Rus-Mobile.txt", True),
+        "zieng-wl":       ["https://raw.githubusercontent.com/zieng2/wl/main/vless_universal.txt",
+                           "https://gitlab.com/zieng2/wl/raw/main/vless_universal.txt",
+                           "https://codeberg.org/zieng2/wl/raw/branch/main/vless_universal.txt"],
+        "apex-bs":        mirrors(APEX, "subs/main/alive_bs.txt"),
+        "avia-ru-cidr":   mirrors(AVIA, "ru_configs.txt"),
     },
 }
+
+# Sources whose authors state that servers are checked from inside Russia (not necessarily on mobile / Tele2):
+#   igareck: "tests on a server in Russia every 2-4 h";  splate: "servers are checked from Siberia, RF";
+#   kizyak: "tested for bypassing white lists on the territory of RF".
+# NO public source found so far explicitly marks configs as Tele2 (T2); if one ever does (remark contains T2/Tele2),
+# the label gets "(T2)" and the config is ranked first.
+RU_CHECKED = {"splate-white", "kizyak-v8", "igareck-cidr", "igareck-mobile-wl"}
+T2_RE = re.compile(r"(?i)tele2|теле2|(?<![A-Za-zА-Яа-я0-9])[tт]2(?![A-Za-zА-Яа-я0-9])")
+# union of operator white-list CIDRs (hxehex/russia-mobile-internet-whitelist, mirrored by kort0881/russia-whitelist)
+CIDR_URLS = ["https://raw.githubusercontent.com/kort0881/russia-whitelist/main/data/upstream/cidrwhitelist.txt",
+             "https://cdn.jsdelivr.net/gh/kort0881/russia-whitelist@main/data/upstream/cidrwhitelist.txt"]
 
 XRAY_VERSION_URL = "https://github.com/XTLS/Xray-core/releases/latest/download/Xray-linux-64.zip"
 GEO_COUNTRY = "https://github.com/P3TERX/GeoLite.mmdb/raw/download/GeoLite2-Country.mmdb"
@@ -370,12 +391,71 @@ def collect(pool, log):
             if c.is_placeholder() or c.proto in ("hysteria2", "hy2", "tuic"):
                 continue
             if c.key in seen:
+                seen[c.key].sources.add(name)
+                if T2_RE.search(c.remark): seen[c.key].t2 = True
                 continue
-            c.source = name
+            c.source = name; c.sources = {name}; c.t2 = bool(T2_RE.search(c.remark))
             seen[c.key] = c; out.append(c); n += 1
         stats[name] = n
-        log(f"  [{pool}] {name}: {len(lines)} lines -> {n} new unique ({used.split('/')[2]})")
+        log(f"  [{pool}] {name}: {len(lines)} lines -> {n} new unique ({used.split('/')[2]}){' [RU-checked source]' if name in RU_CHECKED else ''}")
     return out
+
+class Cidr:
+    def __init__(self):
+        self.starts, self.nets = [], []
+        try:
+            text, _ = fetch(CIDR_URLS, 40)
+            nets = []
+            for l in text.splitlines():
+                l = l.split("#")[0].strip()
+                if l:
+                    try:
+                        n = ipaddress.ip_network(l, strict=False)
+                        if n.version == 4: nets.append(n)
+                    except ValueError:
+                        pass
+            nets.sort(key=lambda n: int(n.network_address))
+            self.nets = nets; self.starts = [int(n.network_address) for n in nets]
+        except Exception as e:
+            print("  CIDR whitelist unavailable:", e, file=sys.stderr)
+
+    def __bool__(self):
+        return bool(self.nets)
+
+    def contains(self, ip):
+        if not ip or not self.nets: return False
+        try:
+            a = ipaddress.ip_address(ip)
+        except ValueError:
+            return False
+        if a.version != 4: return False
+        i = bisect.bisect_right(self.starts, int(a)) - 1
+        for j in range(max(0, i - 40), i + 1):
+            if self.nets[j].network_address <= a <= self.nets[j].broadcast_address:
+                return True
+        return False
+
+def tcp_tls_probe(c, timeout=6):
+    """TCP connect to the (DoH-resolved) entry IP; if the config uses TLS/Reality also try a TLS handshake with its SNI.
+    Returns (tcp_ok, tls_ok_or_None)."""
+    ip = resolve(c.host)
+    if not ip: return False, None
+    try:
+        sock = socket.create_connection((ip, c.port), timeout=timeout)
+    except Exception:
+        return False, None
+    sec = (c.q.get("security") if c.proto in ("vless", "trojan") else ("tls" if c.vm and c.vm.get("tls") in ("tls", True) else "none")) or ("tls" if c.proto == "trojan" else "none")
+    if sec not in ("tls", "reality"):
+        sock.close(); return True, None
+    sni = c.q.get("sni") or c.q.get("host") or (c.vm or {}).get("sni") or c.host
+    try:
+        ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
+        with ctx.wrap_socket(sock, server_hostname=sni) as t:
+            t.settimeout(timeout); return True, True
+    except Exception:
+        try: sock.close()
+        except Exception: pass
+        return True, False
 
 def test_all(xray, cands, args, log):
     valid = []
@@ -395,7 +475,7 @@ def test_all(xray, cands, args, log):
             c.okc, c.lat, c.exit = ok, med, loc
     good = [c for c in valid if getattr(c, "okc", 0) >= args.min_ok]
     log(f"  working (>= {args.min_ok}/{args.tries} requests OK): {len(good)}")
-    return good
+    return good, valid
 
 def prep(good, geo):
     for c in good:
@@ -425,24 +505,57 @@ def pick_wifi(good, geo, n, fast_ms=2500):
     chosen.sort(key=lambda c: c.lat)
     return chosen
 
-def pick_white(good, geo, n):
-    prep(good, geo)
-    good.sort(key=lambda c: c.lat)
+def pick_white(cands, good, geo, cidr, n, log):
+    """Whitelist pool. Accept a server if
+         (A) it passes the real xray test from here AND its entry IP is plausible for a white list
+             (entry IP inside the operators' white-list CIDRs, or Russian by GeoIP, or the source is RU-checked), or
+         (B) it comes from a source that claims RU-side checking AND answers TCP (+TLS handshake when possible).
+       Ranking: (T2-labelled) > real-test pass (A) > RU-source+TCP (B) > entry IP inside white-list CIDRs
+                > number of independent sources > (TLS ok) > latency; at most 1 server per entry IP first, then 2, 3..."""
+    prep(cands, geo)
+    good_set = {id(c) for c in good}
+    acc = []
+    for c in cands:
+        ip = c.info[2] if c.info else resolve(c.host)
+        c.entry_ip = ip
+        c.in_cidr = cidr.contains(ip)
+        c.ru_entry = (c.entry_iso == "RU") or c.in_cidr
+        c.ru_src = bool(c.sources & RU_CHECKED)
+        c.real = id(c) in good_set
+        c.how = None
+        if c.real and (c.ru_entry or c.ru_src):
+            c.how = "real"
+        elif c.ru_src:
+            tcp, tls = tcp_tls_probe(c)
+            c.tls_ok = tls
+            if tcp:
+                c.how = "ru-src+tcp" + ("+tls" if tls else "")
+        if c.how:
+            acc.append(c)
+    log(f"  whitelist acceptance: real-test {sum(1 for c in acc if c.how=='real')}, "
+        f"RU-source+TCP {sum(1 for c in acc if c.how!='real')} of {len(cands)} candidates")
+    def key(c):
+        return (0 if c.t2 else 1, 0 if c.how == "real" else 1, 0 if c.in_cidr else 1, -len(c.sources),
+                0 if getattr(c, "tls_ok", None) else 1, c.lat if getattr(c, "lat", None) else 99999)
+    acc.sort(key=key)
     chosen, hosts = [], collections.Counter()
-    for cap in (1, 2, 3, 99):                             # prefer different hosts
-        for c in good:
+    for cap in (1, 2, 3, 99):
+        for c in acc:
             if len(chosen) >= n: break
-            ip = c.info[2] if c.info else c.host
-            if c in chosen or hosts[ip] >= cap: continue
-            chosen.append(c); hosts[ip] += 1
-    chosen.sort(key=lambda c: c.lat)
+            if c in chosen or hosts[c.entry_ip or c.host] >= cap: continue
+            chosen.append(c); hosts[c.entry_ip or c.host] += 1
     return chosen
+
+def short_org(c):
+    org = (c.info[1] or "") if c.info else ""
+    return re.sub(r"(?i)\b(llc|jsc|ltd|ooo|ao|inc|oao)\b\.?", "", org).strip(" ,.-")[:18]
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="vladimir-vpn.txt")
     ap.add_argument("--report", default="selection-report.json")
-    ap.add_argument("--n", type=int, default=10)
+    ap.add_argument("--n", type=int, default=10, help="Wi-Fi servers")
+    ap.add_argument("--n-white", type=int, default=20, help="whitelist servers")
     ap.add_argument("--timeout", type=int, default=8)
     ap.add_argument("--tries", type=int, default=3)
     ap.add_argument("--min-ok", type=int, default=2)
@@ -456,71 +569,58 @@ def main():
     xray = ensure_xray(os.path.join(HERE, "bin"))
     log("xray: " + subprocess.run([xray, "version"], capture_output=True, text=True).stdout.splitlines()[0])
     geo = Geo(os.path.join(HERE, "bin"))
-    result = {}
+    cidr = Cidr()
+    log(f"operator white-list CIDRs loaded: {len(cidr.nets)}")
     white_keys = set()
-    for pool in ("white", "wifi"):                         # whitelist first: its servers are not reused for Wi-Fi
-        log(f"== pool {pool}")
-        cands = collect(pool, log)
-        if pool == "wifi":
-            cands = [c for c in cands if c.key not in white_keys]
-        if args.max_candidates: cands = cands[:args.max_candidates]
-        good = test_all(xray, cands, args, log)
-        chosen = (pick_wifi if pool == "wifi" else pick_white)(good, geo, args.n)
-        if pool == "white":
-            white_keys = {c.key for c in cands}
-            unverified = [c for c in cands if c not in chosen]
-            for c in unverified:
-                c.okc = getattr(c, "okc", 0); c.lat = getattr(c, "lat", None)
-            result["_unverified"] = unverified
-        result[pool] = (chosen, len(cands), len(good))
+    # ---- whitelist pool first: its servers are not reused for Wi-Fi
+    log("== pool white")
+    wc = collect("white", log)
+    if args.max_candidates: wc = wc[:args.max_candidates]
+    wgood, wvalid = test_all(xray, wc, args, log)
+    b_ch = pick_white(wc, wgood, geo, cidr, args.n_white, log)
+    white_keys = {c.key for c in wc}
+    # ---- Wi-Fi pool
+    log("== pool wifi")
+    fc = [c for c in collect("wifi", log) if c.key not in white_keys]
+    if args.max_candidates: fc = fc[:args.max_candidates]
+    fgood, _ = test_all(xray, fc, args, log)
+    w_ch = pick_wifi(fgood, geo, args.n)
     now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=3)))
     lines, report = [], []
-    w_ch, w_nc, w_ng = result["wifi"]; b_ch, b_nc, b_ng = result["white"]
     for k, c in enumerate(w_ch, 1):
         lab = f"🌐 WiFi {k:02d} {flag(c.iso)} {c.cname}" + (" (CDN)" if c.cdn else "")
         lines.append(c.renamed(lab)); report.append((lab, c, "wifi"))
+    n_real = sum(1 for c in b_ch if c.how == "real")
     for k, c in enumerate(b_ch, 1):
-        org = (c.info[1] or "") if c.info else ""
-        org = re.sub(r"(?i)\b(llc|jsc|ltd|ooo|ao|inc|oao)\b\.?", "", org).strip(" ,.-")[:18]
-        lab = f"📱 Белые списки {k:02d} {org} → {flag(c.iso)}".strip() if c.iso else f"📱 Белые списки {k:02d} {org}".strip()
+        detail = short_org(c)
+        if c.how == "real" and c.iso: detail += f" → {flag(c.iso)}"
+        elif c.how != "real": detail += " (RU-источник)"
+        lab = f"📱 Белые списки {k:02d}" + (" (T2)" if c.t2 else "") + (f" · {detail}" if detail.strip() else "")
         lines.append(c.renamed(lab)); report.append((lab, c, "white"))
-    ann = (f"Обновлено {now:%d.%m.%Y %H:%M} МСК · WiFi {len(w_ch)}/{args.n} · Белые списки {len(b_ch)}/{args.n}. "
-           f"Проверено из-за пределов РФ.")
+    ann = (f"Обновлено {now:%d.%m.%Y %H:%M} МСК · WiFi {len(w_ch)}/{args.n} · Белые списки {len(b_ch)}/{args.n_white} "
+           f"(проверены тестом: {n_real}, по RU-источнику+TCP: {len(b_ch)-n_real}). Тесты идут из-за границы: для белых списков РФ это не гарантия.")
     header = [f"#profile-title: {args.title}", "#profile-update-interval: 1",
               "#announce: base64:" + base64.b64encode(ann.encode()).decode(),
-              f"# Updated: {now:%Y-%m-%d %H:%M} MSK | wifi {len(w_ch)} of {w_nc} tested ({w_ng} working) | white {len(b_ch)} of {b_nc} tested ({b_ng} working)"]
+              f"# Updated: {now:%Y-%m-%d %H:%M} MSK | wifi {len(w_ch)} of {len(fc)} candidates ({len(fgood)} working) | "
+              f"white {len(b_ch)} of {len(wc)} candidates (real-tested {n_real}, RU-source+TCP {len(b_ch)-n_real})"]
     if len(w_ch) + len(b_ch) < args.min_total:
         log(f"ABORT: only {len(w_ch)+len(b_ch)} servers passed (< {args.min_total}); keeping the previous file untouched")
         sys.exit(1)
     with open(args.out, "w", encoding="utf-8") as f:
         f.write("\n".join(header + lines) + "\n")
-    # optional extended file: pads the whitelist part with candidates that FAILED/were not verified from here
-    if len(b_ch) < args.n:
-        extra = []
-        for c in result["_unverified"]:
-            if c.proto in ("hysteria2", "hy2"): continue
-            geo_i = geo.lookup(c.host)[2]
-            c.info = geo_i
-            if geo_i and geo_i[0] and (geo_i[0] in (13335,)): continue
-            extra.append(c)
-        extra.sort(key=lambda c: (-getattr(c, "okc", 0), 0 if c.source == "splate-white" else 1))
-        ext_lines = []
-        for c in extra[: args.n - len(b_ch)]:
-            org = (c.info[1] or "") if c.info else ""
-            org = re.sub(r"(?i)\b(llc|jsc|ltd|ooo|ao|inc|oao)\b\.?", "", org).strip(" ,.-")[:18]
-            k = len(b_ch) + len(ext_lines) + 1
-            ext_lines.append(c.renamed(f"📱 Белые списки {k:02d} ⚠️ не проверен {org}".strip()))
-        ext = args.out.rsplit(".", 1)[0] + "-extended.txt"
-        with open(ext, "w", encoding="utf-8") as f:
-            f.write("\n".join(header + lines + ext_lines) + "\n")
-        log(f"extended file with {len(ext_lines)} unverified whitelist extras: {ext}")
-    rep = {"updated_msk": f"{now:%Y-%m-%d %H:%M}", "wifi_candidates": w_nc, "wifi_working": w_ng, "white_candidates": b_nc, "white_working": b_ng,
-           "servers": [{"label": lab, "pool": pool, "proto": c.proto, "host": c.host, "port": c.port, "exit_country": c.iso, "entry_country": c.entry_iso, "latency_ms": round(c.lat),
-                        "ok": f"{c.okc}", "source": c.source, "asn": (c.info[1] if c.info else None), "ip": (c.info[2] if c.info else None)} for lab, c, pool in report]}
+    rep = {"updated_msk": f"{now:%Y-%m-%d %H:%M}", "wifi_candidates": len(fc), "wifi_working": len(fgood),
+           "white_candidates": len(wc), "white_real_tested": n_real, "white_ru_source_tcp": len(b_ch) - n_real,
+           "servers": [{"label": lab, "pool": pool, "proto": c.proto, "host": c.host, "port": c.port,
+                        "exit_country": getattr(c, "iso", None), "entry_country": getattr(c, "entry_iso", None),
+                        "latency_ms": (round(c.lat) if getattr(c, "lat", None) else None), "ok": getattr(c, "okc", 0),
+                        "source": c.source, "sources": sorted(c.sources), "how": getattr(c, "how", "real"),
+                        "in_operator_whitelist_cidr": getattr(c, "in_cidr", None), "t2": c.t2,
+                        "asn": (c.info[1] if c.info else None), "ip": (c.info[2] if c.info else None)} for lab, c, pool in report]}
     json.dump(rep, open(args.report, "w"), ensure_ascii=False, indent=1)
-    log(f"\nWROTE {args.out}: wifi {len(w_ch)}, white {len(b_ch)}")
+    log(f"\nWROTE {args.out}: wifi {len(w_ch)}, white {len(b_ch)} (real-tested {n_real}, RU-source+TCP {len(b_ch)-n_real})")
     for r in rep["servers"]:
-        log(f"  {r['label']:<42} {r['proto']:<7} {r['host']}:{r['port']}  {r['latency_ms']} ms  [{r['source']}]")
+        lat = f"{r['latency_ms']} ms" if r['latency_ms'] else "no test"
+        log(f"  {r['label']:<46} {r['proto']:<6} {r['host']}:{r['port']}  {lat:>9}  {r['how']:<14} cidr={r['in_operator_whitelist_cidr']} [{','.join(r['sources'])}]")
 
 if __name__ == "__main__":
     main()
