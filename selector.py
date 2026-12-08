@@ -160,7 +160,24 @@ class Cfg:
                (self.host or "").startswith("198.18.")
 
     # ---------------- xray outbound
-    def outbound(self, tag):
+    def outbound(self, tag, pin_ip=None):
+        ob = self._outbound(tag)
+        if pin_ip and pin_ip != self.host:
+            st = ob.get("streamSettings") or {}
+            for key in ("vnext", "servers"):
+                for v in ob["settings"].get(key, []) or []:
+                    v["address"] = pin_ip
+            rs = st.get("realitySettings")
+            if rs is not None and not rs.get("serverName"): rs["serverName"] = self.host
+            for k in ("wsSettings", "httpupgradeSettings", "xhttpSettings"):
+                if k in st:
+                    if k == "wsSettings":
+                        st[k].setdefault("headers", {}).setdefault("Host", self.q.get("host") or self.q.get("sni") or (self.vm or {}).get("host") or self.host)
+                    else:
+                        st[k].setdefault("host", self.q.get("host") or self.q.get("sni") or self.host)
+        return ob
+
+    def _outbound(self, tag):
         q = self.q
         if self.proto == "vmess":
             j = self.vm
@@ -503,7 +520,7 @@ def pick_wifi(good, geo, n, fast_ms=2500):
                 if c in chosen or used[grp] >= cap: continue
                 chosen.append(c); used[grp] += 1
     chosen.sort(key=lambda c: c.lat)
-    return chosen
+    return chosen, good
 
 def pick_white(cands, good, geo, cidr, n, log):
     """Whitelist pool. Accept a server if
@@ -544,7 +561,42 @@ def pick_white(cands, good, geo, cidr, n, log):
             if len(chosen) >= n: break
             if c in chosen or hosts[c.entry_ip or c.host] >= cap: continue
             chosen.append(c); hosts[c.entry_ip or c.host] += 1
-    return chosen
+    return chosen, acc
+
+
+RU_DIRECT_DOMAINS = ["geosite:category-ru", "domain:ru", "domain:su", "domain:xn--p1ai"]
+
+def _base_config(remarks, outbounds, routing_final, desc=None, observatory=None, balancers=None):
+    cfg = {"remarks": remarks}
+    if desc: cfg["meta"] = {"serverDescription": desc}
+    cfg["log"] = {"loglevel": "warning"}
+    cfg["inbounds"] = [{"tag": "socks-in", "listen": "127.0.0.1", "port": 10808, "protocol": "socks",
+                        "settings": {"auth": "noauth", "udp": True},
+                        "sniffing": {"enabled": True, "destOverride": ["http", "tls", "quic"], "routeOnly": True}}]
+    cfg["outbounds"] = outbounds + [{"tag": "direct", "protocol": "freedom"}, {"tag": "block", "protocol": "blackhole"}]
+    if observatory: cfg["observatory"] = observatory
+    routing = {"domainStrategy": "AsIs"}
+    if balancers: routing["balancers"] = balancers
+    routing["rules"] = [
+        {"type": "field", "ip": ["geoip:private"], "outboundTag": "direct"},
+        {"type": "field", "domain": RU_DIRECT_DOMAINS, "outboundTag": "direct"},
+        dict({"type": "field", "network": "tcp,udp"}, **routing_final)]
+    cfg["routing"] = routing
+    return cfg
+
+def auto_profile(remarks, cfgs, desc, pin=False, probe_interval="1m"):
+    """One Happ/Xray JSON config with many outbounds + leastPing balancer driven by the observatory."""
+    obs, tags = [], []
+    for i, c in enumerate(cfgs, 1):
+        tag = f"srv-{i:03d}"
+        obs.append(c.outbound(tag, pin_ip=(getattr(c, "entry_ip", None) if pin else None))); tags.append(tag)
+    return _base_config(remarks, obs, {"balancerTag": "auto"}, desc,
+        observatory={"subjectSelector": ["srv-"], "probeUrl": "https://www.gstatic.com/generate_204",
+                     "probeInterval": probe_interval, "enableConcurrency": True},
+        balancers=[{"tag": "auto", "selector": ["srv-"], "strategy": {"type": "leastPing"}, "fallbackTag": tags[0]}])
+
+def single_profile(remarks, c, desc=None):
+    return _base_config(remarks, [c.outbound("proxy")], {"outboundTag": "proxy"}, desc)
 
 def short_org(c):
     org = (c.info[1] or "") if c.info else ""
@@ -556,6 +608,9 @@ def main():
     ap.add_argument("--report", default="selection-report.json")
     ap.add_argument("--n", type=int, default=10, help="Wi-Fi servers")
     ap.add_argument("--n-white", type=int, default=20, help="whitelist servers")
+    ap.add_argument("--auto-wifi", type=int, default=50, help="max servers in the AUTO Wi-Fi profile")
+    ap.add_argument("--auto-white", type=int, default=60, help="max servers in the AUTO LTE (whitelist) profile")
+    ap.add_argument("--auto-out", default="vladimir-vpn-auto.json")
     ap.add_argument("--timeout", type=int, default=8)
     ap.add_argument("--tries", type=int, default=3)
     ap.add_argument("--min-ok", type=int, default=2)
@@ -577,14 +632,14 @@ def main():
     wc = collect("white", log)
     if args.max_candidates: wc = wc[:args.max_candidates]
     wgood, wvalid = test_all(xray, wc, args, log)
-    b_ch = pick_white(wc, wgood, geo, cidr, args.n_white, log)
+    b_ch, white_acc = pick_white(wc, wgood, geo, cidr, args.n_white, log)
     white_keys = {c.key for c in wc}
     # ---- Wi-Fi pool
     log("== pool wifi")
     fc = [c for c in collect("wifi", log) if c.key not in white_keys]
     if args.max_candidates: fc = fc[:args.max_candidates]
     fgood, _ = test_all(xray, fc, args, log)
-    w_ch = pick_wifi(fgood, geo, args.n)
+    w_ch, wifi_pool = pick_wifi(fgood, geo, args.n)
     now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=3)))
     lines, report = [], []
     for k, c in enumerate(w_ch, 1):
@@ -616,7 +671,25 @@ def main():
                         "source": c.source, "sources": sorted(c.sources), "how": getattr(c, "how", "real"),
                         "in_operator_whitelist_cidr": getattr(c, "in_cidr", None), "t2": c.t2,
                         "asn": (c.info[1] if c.info else None), "ip": (c.info[2] if c.info else None)} for lab, c, pool in report]}
+    # ---- AUTO profiles (Happ JSON subscription: array of full Xray configs)
+    auto_wifi_cfgs = sorted(wifi_pool, key=lambda c: c.lat)[:args.auto_wifi]
+    auto_white_cfgs = white_acc[:args.auto_white]            # already ranked: real-test first, then RU-source+TCP
+    jprofiles = []
+    if len(auto_wifi_cfgs) >= 3:
+        jprofiles.append(auto_profile("🌐 АВТО Wi-Fi", auto_wifi_cfgs,
+                         f"авто-выбор лучшего по пингу из {len(auto_wifi_cfgs)} серверов, обновлено {now:%d.%m %H:%M} МСК"))
+    if len(auto_white_cfgs) >= 3:
+        jprofiles.append(auto_profile("📱 АВТО LTE (белые списки)", auto_white_cfgs,
+                         f"авто-выбор из {len(auto_white_cfgs)} серверов для белых списков, обновлено {now:%d.%m %H:%M} МСК", pin=True))
+    for (lab, c, pool), line in zip(report, lines):
+        jprofiles.append(single_profile(lab, c))
+    json.dump(jprofiles, open(args.auto_out, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+    rep["auto_wifi_servers"] = len(auto_wifi_cfgs); rep["auto_white_servers"] = len(auto_white_cfgs)
+    rep["auto_white_real_tested"] = sum(1 for c in auto_white_cfgs if c.how == "real")
+    rep["auto_white_ru_source_tcp"] = sum(1 for c in auto_white_cfgs if c.how != "real")
     json.dump(rep, open(args.report, "w"), ensure_ascii=False, indent=1)
+    log(f"AUTO profiles: wifi {len(auto_wifi_cfgs)} servers, LTE/white {len(auto_white_cfgs)} servers "
+        f"(real-tested {rep['auto_white_real_tested']}, RU-source+TCP {rep['auto_white_ru_source_tcp']}) -> {args.auto_out}")
     log(f"\nWROTE {args.out}: wifi {len(w_ch)}, white {len(b_ch)} (real-tested {n_real}, RU-source+TCP {len(b_ch)-n_real})")
     for r in rep["servers"]:
         lat = f"{r['latency_ms']} ms" if r['latency_ms'] else "no test"

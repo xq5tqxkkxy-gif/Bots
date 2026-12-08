@@ -3,7 +3,26 @@
 `vladimir-vpn.txt` is rebuilt every hour by GitHub Actions (`selector.py`) and contains
 **10 Wi-Fi servers** (different countries, fastest first) and **up to 20 "white list" servers**.
 
-Add to Happ: «+» → «Вставить из буфера обмена» with the raw URL of `vladimir-vpn.txt`.
+Two subscriptions are published (both rebuilt hourly):
+
+| File | Format | What's inside |
+|---|---|---|
+| `vladimir-vpn-auto.json` | Happ **JSON array** of full Xray configs | `🌐 АВТО Wi-Fi` (up to 50 servers), `📱 АВТО LTE (белые списки)` (up to 60 candidates) + the same 10 + 20 individual servers |
+| `vladimir-vpn.txt` | plain list of `vless://…` links | the 10 Wi-Fi + 20 whitelist servers only (no AUTO) |
+
+A subscription body is either a text list or a JSON array — they cannot be mixed in one URL, so use the JSON one for AUTO.
+Add to Happ: «+» → «Вставить из буфера обмена» with the raw URL, then enable auto-update in the subscription settings
+(JSON bodies cannot carry the `#profile-update-interval` header; raw.githubusercontent.com cannot set HTTP headers).
+
+## AUTO profiles
+
+Each AUTO profile is one Xray config with all servers as outbounds `srv-001…`, an `observatory` that probes
+`https://www.gstatic.com/generate_204` through every outbound (concurrently, every 1 min) and a `leastPing` balancer;
+all traffic except private IPs and Russian domains (`geosite:category-ru`, `.ru/.su/.рф`) goes through the balancer.
+`fallbackTag` is the best-ranked server. Happ passes JSON configs to Xray 1:1 (its own routing is not applied).
+The LTE profile pins hostnames to the IPs resolved at build time (SNI/Host kept), so it does not depend on the
+operator's DNS. It deliberately contains *all* accepted whitelist candidates, including the "RU-source+TCP" ones that
+cannot be verified from abroad: the observatory on the phone sorts out which really work on your operator.
 
 ## How servers are chosen
 
