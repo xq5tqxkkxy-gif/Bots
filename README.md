@@ -7,7 +7,7 @@ Two subscriptions are published (both rebuilt hourly):
 
 | File | Format | What's inside |
 |---|---|---|
-| `vladimir-vpn-auto.json` | Happ **JSON array** of full Xray configs | `🌐 АВТО Wi-Fi` (up to 50 servers), `📱 АВТО LTE (белые списки)` (up to 60 candidates) + the same 10 + 20 individual servers |
+| `vladimir-vpn-auto.json` | Happ **JSON array** of full Xray configs | `🌐 АВТО Wi-Fi` (up to 50 servers), `📱 АВТО LTE (белые списки)` (up to 60 candidates), `⚡ Wi-Fi без VPN` (3rd) + the same 10 + 20 individual servers |
 | `vladimir-vpn.txt` | plain list of `vless://…` links | the 10 Wi-Fi + 20 whitelist servers only (no AUTO) |
 
 A subscription body is either a text list or a JSON array — they cannot be mixed in one URL, so use the JSON one for AUTO.
@@ -47,6 +47,16 @@ Label `📱 Белые списки NN (T2)` is used only if a source itself mar
 found so far does**.
 
 If fewer than 8 servers pass in total, the previous file is kept untouched.
+
+## ⚡ Wi-Fi без VPN (no proxy)
+
+Third entry in `vladimir-vpn-auto.json`. No proxy servers: traffic goes straight out through a `freedom` outbound that
+splits the TLS ClientHello (`streamSettings.finalmask.tcp` → `{"type":"fragment","settings":{"packets":"tlshello",
+"lengths":["100-200"],"delays":["10-20"],"maxSplit":"10"}}`, `tcpNoDelay`), which can stop a DPI box from reading the
+site name (SNI). DNS uses DoH (`https://1.1.1.1/dns-query`, fallback `https://8.8.8.8/dns-query`); plain port-53 DNS
+queries from apps are hijacked into Xray's DNS module, so they are not sent in clear text. Private IPs and Russian
+domains (`.ru/.su/.рф`, `geosite:category-ru`) go plain direct without fragmentation. UDP/QUIC is not fragmented
+(fragmentation is TCP-only). Effectiveness depends on the ISP and changes over time.
 
 ## Caveats
 

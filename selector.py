@@ -598,6 +598,44 @@ def auto_profile(remarks, cfgs, desc, pin=False, probe_interval="1m"):
 def single_profile(remarks, c, desc=None):
     return _base_config(remarks, [c.outbound("proxy")], {"outboundTag": "proxy"}, desc)
 
+
+def fragment_profile(now):
+    """'Wi-Fi without VPN': direct freedom outbound with TLS ClientHello fragmentation (finalmask) + DoH DNS."""
+    desc = f"напрямую, с фрагментацией TLS ClientHello (обход DPI) и DoH DNS, обновлено {now:%d.%m %H:%M} МСК"
+    cfg = {
+        "remarks": "⚡ Wi-Fi без VPN",
+        "meta": {"serverDescription": desc},
+        "log": {"loglevel": "warning"},
+        "dns": {
+            "queryStrategy": "UseIPv4",
+            "servers": [
+                {"address": "https://1.1.1.1/dns-query", "skipFallback": False},
+                {"address": "https://8.8.8.8/dns-query", "skipFallback": False},
+            ],
+        },
+        "inbounds": [{"tag": "socks-in", "listen": "127.0.0.1", "port": 10808, "protocol": "socks",
+                      "settings": {"auth": "noauth", "udp": True},
+                      "sniffing": {"enabled": True, "destOverride": ["http", "tls", "quic"], "routeOnly": True}}],
+        "outbounds": [
+            {"tag": "fragment", "protocol": "freedom",
+             "streamSettings": {
+                 "sockopt": {"tcpNoDelay": True, "domainStrategy": "UseIPv4"},
+                 "finalmask": {"tcp": [{"type": "fragment",
+                                        "settings": {"packets": "tlshello", "lengths": ["100-200"],
+                                                     "delays": ["10-20"], "maxSplit": "10"}}]}}},
+            {"tag": "direct", "protocol": "freedom", "streamSettings": {"sockopt": {"domainStrategy": "UseIPv4"}}},
+            {"tag": "dns-out", "protocol": "dns"},
+            {"tag": "block", "protocol": "blackhole"},
+        ],
+        "routing": {"domainStrategy": "AsIs", "rules": [
+            {"type": "field", "port": "53", "network": "tcp,udp", "outboundTag": "dns-out"},
+            {"type": "field", "ip": ["geoip:private"], "outboundTag": "direct"},
+            {"type": "field", "domain": RU_DIRECT_DOMAINS, "outboundTag": "direct"},
+            {"type": "field", "network": "tcp,udp", "outboundTag": "fragment"},
+        ]},
+    }
+    return cfg
+
 def short_org(c):
     org = (c.info[1] or "") if c.info else ""
     return re.sub(r"(?i)\b(llc|jsc|ltd|ooo|ao|inc|oao)\b\.?", "", org).strip(" ,.-")[:18]
@@ -681,6 +719,7 @@ def main():
     if len(auto_white_cfgs) >= 3:
         jprofiles.append(auto_profile("📱 АВТО LTE (белые списки)", auto_white_cfgs,
                          f"авто-выбор из {len(auto_white_cfgs)} серверов для белых списков, обновлено {now:%d.%m %H:%M} МСК", pin=True))
+    jprofiles.append(fragment_profile(now))          # 3rd entry: "⚡ Wi-Fi без VPN" (no proxy, DPI fragmentation)
     for (lab, c, pool), line in zip(report, lines):
         jprofiles.append(single_profile(lab, c))
     json.dump(jprofiles, open(args.auto_out, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
