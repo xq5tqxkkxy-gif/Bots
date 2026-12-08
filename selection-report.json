@@ -30,22 +30,22 @@
    "label": "📱 Белые списки 02 ·  → 🇳🇱",
    "pool": "white",
    "proto": "vless",
-   "host": "172.67.207.3",
-   "port": 2087,
-   "exit_country": "ES",
+   "host": "185.86.147.204",
+   "port": 14443,
+   "exit_country": "NL",
    "entry_country": null,
    "latency_ms": 889,
    "ok": 3,
-   "source": "igareck-mobile",
+   "source": "apex-bs",
    "sources": [
     "apex-bs",
     "kort-vless"
    ],
    "how": "real",
-   "in_operator_whitelist_cidr": null,
+   "in_operator_whitelist_cidr": true,
    "t2": false,
-   "asn": "Cloudflare, Inc.",
-   "ip": "172.67.207.3"
+   "asn": null,
+   "ip": "185.86.147.204"
   },
   {
    "label": "📱 Белые списки 03 ·  (RU-источник)",
@@ -527,15 +527,16 @@
    "entry_country": null,
    "latency_ms": 395,
    "ok": 3,
-   "source": "zieng-wl",
+   "source": "splate-white",
    "sources": [
-    "zieng-wl"
+    "apex-bs",
+    "splate-white"
    ],
    "how": "real",
-   "in_operator_whitelist_cidr": true,
+   "in_operator_whitelist_cidr": false,
    "t2": false,
-   "asn": "Domain names registrar REG.RU, Ltd",
-   "ip": "95.163.232.177"
+   "asn": null,
+   "ip": "45.133.149.220"
   },
   {
    "label": "📱 Белые списки 30 ·  → 🇪🇪",
@@ -553,7 +554,7 @@
     "kort-vless"
    ],
    "how": "real",
-   "in_operator_whitelist_cidr": true,
+   "in_operator_whitelist_cidr": false,
    "t2": false,
    "asn": null,
    "ip": "160.5.219.150"
