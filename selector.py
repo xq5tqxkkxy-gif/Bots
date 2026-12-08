@@ -449,6 +449,8 @@ PROVEN_A = ["185.103.164.69","185.177.229.95","185.178.208.140","185.215.132.18"
 PROVEN_B = ["129.101.99.45","136.148.83.70","136.148.83.71","160.5.217.252","160.5.219.150","168.113.142.147","186.246.10.174","188.225.27.143",
             "188.225.37.151","194.55.239.73","213.183.57.159","31.56.204.36","37.139.42.179","46.243.205.219","5.23.53.44","78.159.245.208",
             "84.32.108.52","84.38.177.178","84.38.177.187","85.198.99.24","87.228.33.86","95.181.224.208"]
+# current AUTO-2 LTE nodes (the group also works on Tele2, tested 2026-12-09 02:30 MSK)
+PROVEN_C = ["136.234.9.9","45.133.149.214","95.174.92.199","82.202.138.92","84.23.55.108","185.242.107.155","82.24.142.5","217.77.8.203","95.129.236.149","185.222.43.175","95.129.232.245","95.129.236.171"]
 PROVEN_HOSTERS = {"VK", "SELECTEL", "CLOUDRU", "YANDEX", "CDNVIDEO"}
 # ASNs seen in the working groups (Selectel, VK, Cloud.ru, EuroByte, Delta, EDIS, Cherry, Global Cloud, New Hosting, G-Core, Xeon, Timeweb-RU ws/tls)
 PROVEN_ASNS = {49505, 47764, 208677, 210079, 213220, 57169, 59642, 204720, 216334, 199524, 56864}
@@ -783,6 +785,12 @@ def main():
               "#announce: base64:" + base64.b64encode(ann.encode()).decode(),
               f"# Updated: {now:%Y-%m-%d %H:%M} MSK | wifi {len(w_ch)} of {len(fc)} candidates ({len(fgood)} working) | "
               f"white {len(b_ch)} of {len(wc)} candidates (real-tested {n_real}, RU-source+TCP {len(b_ch)-n_real})"]
+    # xray batch failures show up as almost no real passes. Do not replace a good subscription with that.
+    wifi_working, lte_working = len(fgood), len(wgood)
+    if wifi_working < 30 or lte_working < 20:
+        log(f"KEEP previous files: working Wi-Fi {wifi_working} (need 30), working LTE {lte_working} (need 20); "
+            f"not overwriting {args.out} or {args.auto_out}")
+        sys.exit(0)
     if len(w_ch) + len(b_ch) < args.min_total:
         log(f"ABORT: only {len(w_ch)+len(b_ch)} servers passed (< {args.min_total}); keeping the previous file untouched")
         sys.exit(1)
@@ -817,15 +825,27 @@ def main():
     # LTE-1 / LTE-3: server types confirmed on Tele2 (same entry IPs), topped up with the most similar ones
     g1 = take(lambda c: c.entry_ip in pa, GS)
     g3 = take(lambda c: c.entry_ip in pb, GS)
-    # LTE-4: NEW servers of the same kind (whitelisted hosters VK/Selectel/Cloud.ru/Yandex, or ASNs seen in the working groups)
-    sim = lambda c: (c.hoster in PROVEN_HOSTERS) or (asn_num(c) in PROVEN_ASNS)
-    g4 = take(sim, GS)
-    # top up groups 1/3/4 with the best similar leftovers if short, then LTE-2 = remaining VK/Yandex/other hoster, rest -> extra groups
-    for g in (g1, g3, g4):
+    # top up groups 1/3 with the best hoster leftovers if short
+    for g in (g1, g3):
         g.extend(take(lambda c: c.tier <= 2, max(0, 15 - len(g))))
+    # LTE-4: NEW servers (not in groups 1-3) only if they sit in the same /24 blocks as the nodes of the working groups 1-3
+    import ipaddress as _ipa
+    def _b24(ip):
+        try:
+            a = _ipa.ip_address(ip or "")
+        except ValueError:
+            return None
+        return str(_ipa.ip_network(f"{ip}/24", strict=False)) if a.version == 4 else None
+    work_blocks = {_b24(ip) for ip in PROVEN_A + PROVEN_B + PROVEN_C} - {None}
+    used_ep = {(c.entry_ip, c.port) for c in g1 + g3}
+    g4 = take(lambda c: _b24(c.entry_ip) in work_blocks and (c.entry_ip, c.port) not in used_ep, GS)
+    log(f"  LTE-4: {len(g4)} new servers in working /24 blocks {sorted(work_blocks)}")
     g2 = take(lambda c: c.tier <= 3 or (c.tier == 4 and c.entry_iso == "RU"), GS)
-    other = take(lambda c: True, args.auto_white_extra)
-    auto_white_cfgs = g1 + g2 + g3 + g4 + other
+    g4_new = len(g4)
+    if len(g4) < 8:                                   # too few new matches -> mix in proven nodes of groups 1-3
+        proven = [c for c in g1 + g2 + g3]
+        g4 = g4 + proven[:max(0, 12 - len(g4))]
+    auto_white_cfgs = g1 + g2 + g3 + g4
     jprofiles = []
     def add_groups(base, cfgs, desc, pin, gsize=None):
         if len(cfgs) < 3: return
@@ -839,10 +859,9 @@ def main():
     for nm, g, d in (("📱 АВТО-1 LTE (белые списки)", g1, "проверенный на Tele2 тип (VK, DDoS-Guard, G-Core, GTHost и др.)"),
                      ("📱 АВТО-2 LTE (белые списки)", g2, "VK/Яндекс/прочие в белых CIDR"),
                      ("📱 АВТО-3 LTE (белые списки)", g3, "проверенный на Tele2 тип (Selectel, VK, Cloud.ru, Timeweb и др.)"),
-                     ("📱 АВТО-4 LTE (новые, похожие)", g4, "новые серверы того же типа, что работают на Tele2 (VK/Selectel/Cloud.ru/Yandex и похожие AS)")):
+                     ("📱 АВТО-4 LTE (новые, похожие)", g4, "новые серверы в тех же /24-блоках, что и рабочие узлы групп 1-3")):
         if len(g) >= 2:
             jprofiles.append(auto_profile(nm, g, f"{len(g)} серверов: {d}, обновлено {now:%d.%m %H:%M} МСК", pin=True, probe_interval="1m", lte=True))
-    add_groups("📱 АВТО LTE (прочие белые)", other, "авто-выбор для белых списков", True)
     star = []
     jprofiles[:0] = star
     jprofiles.append(fragment_profile(now))          # 3rd entry: "⚡ Wi-Fi без VPN" (no proxy, DPI fragmentation)
