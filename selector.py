@@ -49,6 +49,12 @@ SOURCES = {
         "apex-bs":        mirrors(APEX, "subs/main/alive_bs.txt"),
         "avia-ru-cidr":   mirrors(AVIA, "ru_configs.txt"),
         "subzio-wl":      ["https://raw.githubusercontent.com/Subzio/subzio/main/WHITE_LIST_PROXY_COLLECTION.txt"],
+        # big general lists: scanned only for servers in whitelisted hosters (VK/Yandex/Selectel/Cloud.ru/CDNvideo)
+        "pulse-3":        ["https://raw.githubusercontent.com/pie-with-jam/PulseProxy/main/githubmirror/3.txt"],
+        "nikita-3":       ["https://raw.githubusercontent.com/nikita29a/FreeProxyList/main/mirror/3.txt"],
+        "kort-vless":     ["https://raw.githubusercontent.com/kort0881/vpn-vless-configs-russia/main/output/vless.txt"],
+        "kort-rusni":     ["https://raw.githubusercontent.com/kort0881/vpn-vless-configs-russia/main/data/githubmirror/ru-sni/vless.txt"],
+        "avia-all":       ["https://raw.githubusercontent.com/aviamastersgh/vpn-free-russia/main/all_configs.txt"],
     },
 }
 
@@ -411,7 +417,7 @@ def collect(pool, log):
         if name in SCAN_ONLY and HOSTERS and HOSTERS.nets:
             cs = [Cfg(l) for l in lines]
             cs = [c for c in cs if not c.is_placeholder() and c.proto not in ("hysteria2", "hy2", "tuic")]
-            with cf.ThreadPoolExecutor(40) as ex:
+            with cf.ThreadPoolExecutor(120) as ex:
                 ips = list(ex.map(lambda c: resolve(c.host), cs))
             lines = [c.uri for c, ip in zip(cs, ips) if HOSTERS.cls(ip)]
         n = 0
@@ -426,14 +432,26 @@ def collect(pool, log):
             c.source = name; c.sources = {name}; c.t2 = bool(T2_RE.search(c.remark))
             seen[c.key] = c; out.append(c); n += 1
         stats[name] = n
-        log(f"  [{pool}] {name}: {len(lines)} lines -> {n} new unique ({used.split('/')[2]}){' [RU-checked source]' if name in RU_CHECKED else ''}")
+        log(f"  [{pool}] {name}: {len(lines)} lines -> {n} new unique ({used.split('/')[2] if used.count('/') >= 2 else used}){' [RU-checked source]' if name in RU_CHECKED else ''}")
     return out
 
-HOSTER_ASNS = {"VK": [47764, 47541, 28709, 57973, 62033], "YANDEX": [13238, 200350, 208722, 44534], "CDNVIDEO": [57363]}
-SCAN_ONLY = {"subzio-wl"}      # huge foreign-heavy lists: keep only entries hosted in VK / Yandex / CDNvideo ranges
+HOSTER_ASNS = {"VK": [47764, 47541, 28709, 57973, 62033], "YANDEX": [13238, 200350, 208722, 44534], "CDNVIDEO": [57363],
+               "SELECTEL": [49505, 50340], "CLOUDRU": [208677]}   # Selectel / Cloud.ru: same type as nodes in the LTE groups that work on Tele2
+SCAN_ONLY = {"subzio-wl", "pulse-3", "nikita-3", "kort-vless", "kort-rusni", "avia-all"}      # huge foreign-heavy lists: keep only entries hosted in VK / Yandex / CDNvideo ranges
 HOSTERS = None
 # entry IPs confirmed working by the user on Tele2 whitelist LTE (Aksay, 2026-12-09): best first
 CONFIRMED = ["185.86.147.158", "185.86.147.204"]
+
+# Entry IPs of the nodes inside the AUTO LTE groups that Vladimir confirmed working on Tele2 (2026-12-09)
+PROVEN_A = ["185.103.164.69","185.177.229.95","185.178.208.140","185.215.132.18","185.215.132.9","185.31.40.28","185.86.147.158","185.86.147.204",
+            "185.95.231.156","37.143.15.213","37.143.15.49","38.99.82.34","46.149.68.20","46.254.19.121","82.202.180.133","88.216.130.35",
+            "88.216.130.52","91.238.123.35","92.223.84.254","92.223.84.84","95.129.236.28","95.163.232.177"]
+PROVEN_B = ["129.101.99.45","136.148.83.70","136.148.83.71","160.5.217.252","160.5.219.150","168.113.142.147","186.246.10.174","188.225.27.143",
+            "188.225.37.151","194.55.239.73","213.183.57.159","31.56.204.36","37.139.42.179","46.243.205.219","5.23.53.44","78.159.245.208",
+            "84.32.108.52","84.38.177.178","84.38.177.187","85.198.99.24","87.228.33.86","95.181.224.208"]
+PROVEN_HOSTERS = {"VK", "SELECTEL", "CLOUDRU", "YANDEX", "CDNVIDEO"}
+# ASNs seen in the working groups (Selectel, VK, Cloud.ru, EuroByte, Delta, EDIS, Cherry, Global Cloud, New Hosting, G-Core, Xeon, Timeweb-RU ws/tls)
+PROVEN_ASNS = {49505, 47764, 208677, 210079, 213220, 57169, 59642, 204720, 216334, 199524, 56864}
 
 class Hosters:
     """Prefixes of the hosters that are whitelisted by mobile operators (from RIPEstat). Empty if unavailable."""
@@ -737,7 +755,7 @@ def main():
     wc = collect("white", log)
     if args.max_candidates: wc = wc[:args.max_candidates]
     wgood, wvalid = test_all(xray, wc, args, log)
-    b_ch, white_acc = pick_white(wc, wgood, geo, cidr, args.n_white, log)
+    b_ch, white_acc = pick_white(wvalid, wgood, geo, cidr, args.n_white, log)
     white_keys = {c.key for c in wc}
     # ---- Wi-Fi pool
     log("== pool wifi")
@@ -783,11 +801,31 @@ def main():
     # LTE profile: entry IP must sit in the operators' white-list CIDRs (or be RU by GeoIP) -- foreign IPs are cut off
     # by CIDR white lists no matter how well they test from abroad. A few RU-source servers outside the CIDR list
     # are appended after them as a last resort.
-    g_star = [c for c in white_acc if c.tier == 0][:args.group_size]
-    g_host = [c for c in white_acc if c.tier in (1, 2)][:args.group_size]
-    in_wl = [c for c in white_acc if c.tier == 3 or (c.tier == 4 and c.entry_iso == "RU")]
-    other = [c for c in white_acc if c.tier == 4 and c not in in_wl][:args.auto_white_extra]
-    auto_white_cfgs = (in_wl + other)[:args.auto_white]
+    def asn_num(c):
+        m_ = re.match(r"\s*AS(\d+)", (c.info[1] if c.info and c.info[1] else "") or "")
+        return int(m_.group(1)) if m_ else None
+    pa = set(PROVEN_A); pb = set(PROVEN_B)
+    pri = lambda c: (CONFIRMED.index(c.entry_ip) if c.entry_ip in CONFIRMED else 99, c.tier, 0 if c.how == "real" else 1)
+    used = set()
+    def take(pred, limit):
+        out = []
+        for c in sorted((c for c in white_acc if id(c) not in used and pred(c)), key=pri):
+            if len(out) >= limit: break
+            out.append(c); used.add(id(c))
+        return out
+    GS = args.group_size
+    # LTE-1 / LTE-3: server types confirmed on Tele2 (same entry IPs), topped up with the most similar ones
+    g1 = take(lambda c: c.entry_ip in pa, GS)
+    g3 = take(lambda c: c.entry_ip in pb, GS)
+    # LTE-4: NEW servers of the same kind (whitelisted hosters VK/Selectel/Cloud.ru/Yandex, or ASNs seen in the working groups)
+    sim = lambda c: (c.hoster in PROVEN_HOSTERS) or (asn_num(c) in PROVEN_ASNS)
+    g4 = take(sim, GS)
+    # top up groups 1/3/4 with the best similar leftovers if short, then LTE-2 = remaining VK/Yandex/other hoster, rest -> extra groups
+    for g in (g1, g3, g4):
+        g.extend(take(lambda c: c.tier <= 2, max(0, 15 - len(g))))
+    g2 = take(lambda c: c.tier <= 3 or (c.tier == 4 and c.entry_iso == "RU"), GS)
+    other = take(lambda c: True, args.auto_white_extra)
+    auto_white_cfgs = g1 + g2 + g3 + g4 + other
     jprofiles = []
     def add_groups(base, cfgs, desc, pin, gsize=None):
         if len(cfgs) < 3: return
@@ -798,14 +836,14 @@ def main():
             jprofiles.append(auto_profile(name, grp, f"{desc}: {len(grp)} серверов (группа {gi}/{len(groups)}), обновлено {now:%d.%m %H:%M} МСК",
                                           pin=pin, probe_interval="1m", lte=pin))
     add_groups("🌐 АВТО Wi-Fi", auto_wifi_cfgs, "авто-выбор лучшего по пингу", False, gsize=30)
+    for nm, g, d in (("📱 АВТО-1 LTE (белые списки)", g1, "проверенный на Tele2 тип (VK, DDoS-Guard, G-Core, GTHost и др.)"),
+                     ("📱 АВТО-2 LTE (белые списки)", g2, "VK/Яндекс/прочие в белых CIDR"),
+                     ("📱 АВТО-3 LTE (белые списки)", g3, "проверенный на Tele2 тип (Selectel, VK, Cloud.ru, Timeweb и др.)"),
+                     ("📱 АВТО-4 LTE (новые, похожие)", g4, "новые серверы того же типа, что работают на Tele2 (VK/Selectel/Cloud.ru/Yandex и похожие AS)")):
+        if len(g) >= 2:
+            jprofiles.append(auto_profile(nm, g, f"{len(g)} серверов: {d}, обновлено {now:%d.%m %H:%M} МСК", pin=True, probe_interval="1m", lte=True))
+    add_groups("📱 АВТО LTE (прочие белые)", other, "авто-выбор для белых списков", True)
     star = []
-    if g_star:
-        star.append(auto_profile("📱 ★ АВТО LTE: реле VK/Яндекс", g_star,
-            f"{len(g_star)} реле в сетях VK/Яндекс с TLS (тип, подтверждённый на Tele2), обновлено {now:%d.%m %H:%M} МСК", pin=True, probe_interval="1m", lte=True))
-    if len(g_host) >= 2:
-        jprofiles.append(auto_profile("📱 АВТО LTE-2: VK/Яндекс прочие", g_host,
-            f"{len(g_host)} серверов в сетях VK/Яндекс (reality/xhttp и др.), обновлено {now:%d.%m %H:%M} МСК", pin=True, probe_interval="1m", lte=True))
-    add_groups("📱 АВТО LTE (прочие белые)", auto_white_cfgs, "авто-выбор для белых списков", True)
     jprofiles[:0] = star
     jprofiles.append(fragment_profile(now))          # 3rd entry: "⚡ Wi-Fi без VPN" (no proxy, DPI fragmentation)
     for (lab, c, pool), line in zip(report, lines):

@@ -82,3 +82,8 @@ domains (`.ru/.su/.рф`, `geosite:category-ru`) go plain direct without fragmen
 * Tests run outside Russia. Passing them does **not** prove a server works on Tele2 (or any operator) under white
   lists: the lists differ per operator and region and change without notice.
 * Public free servers belong to unknown people; do not log into banks or other important accounts through them.
+
+## LTE groups (whitelist mode)
+`selector.py` emits four AUTO LTE groups: АВТО-1 / АВТО-3 = server types confirmed on Tele2 (PROVEN_A / PROVEN_B IPs, topped up with similar ones),
+АВТО-2 = other VK/Yandex/CIDR servers, АВТО-4 = NEW servers of the same kind (VK / Selectel / Cloud.ru / Yandex hosters or proven ASNs),
+plus "прочие" groups. Big general lists (PulseProxy, FreeProxyList, kort0881) are scanned only for servers in whitelisted hosters.
