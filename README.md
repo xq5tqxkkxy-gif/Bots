@@ -108,3 +108,6 @@ round-robin so every group has a mix of ranks. burstObservatory (30 s, 3 samples
 
 ## Telegram-каналы как источник (публичное веб-превью t.me/s/<канал>, без входа)
 Каналы: `vlesstrojan`, `SOSkeyNET`, `proxy_mtm`, `v2ray_collector`, `slivpodpisokvpnv2`, `VlessConfig`, `PrivateVPNs`. Берутся ссылки vless/vmess/trojan/ss из постов (2 страницы, `?before=`) и подписки по ссылкам raw.githubusercontent/gist/pastebin (до 8 на канал, ≤3 МБ). Источник помечается `tg-<канал>`; серверы моложе 24 ч получают бонус в ранжировании. Дальше — тот же фильтр: белые CIDR / рабочие /24 / RU-хостеры, проверка xray, RU-проверка и защита от перезаписи. Если Telegram недоступен — источник тихо пропускается.
+
+## Строгий отбор по России (2026-12-09)
+После проверки серверов `selector.py` оставляет в пуле LTE только серверы, подтверждённые RU-проверкой (Globalping, пробы MTS/Beeline), а в Wi-Fi-пуле — подтверждённые RU-проверкой И с транспортом reality/xhttp (устойчивее к DPI). Закреплённые реле 185.86.147.x и проверенные IP из АВТО-1/3 сохраняются. Если RU-результатов меньше 10 — фильтр пропускается (fail open).

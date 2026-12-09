@@ -659,8 +659,8 @@ def pick_wifi(good, geo, n, fast_ms=2500):
 # ---------------------------------------------------------------- Russian-vantage pre-check (check-host.net)
 RU_NODES = ["ru1.node.check-host.net", "ru2.node.check-host.net", "ru3.node.check-host.net", "ru4.node.check-host.net", "ru5.node.check-host.net"]
 RU_CACHE_TTL = 6 * 3600
-RU_MAX_CHECKS = 150
-RU_BUDGET_S = 330            # total time budget for the pre-check
+RU_MAX_CHECKS = 240
+RU_BUDGET_S = 420            # total time budget for the pre-check
 RU_HEADERS = {"Accept": "application/json", "User-Agent": "Mozilla/5.0 (selector)"}
 
 def _ch_get(url, timeout=20):
@@ -671,8 +671,8 @@ def _ch_get(url, timeout=20):
 # NOTE: magic "Tele2" matches Tele2 Estonia/Sweden (AS1257) -- never use it; there are no Tele2-RU / Megafon probes.
 GP_URL = "https://api.globalping.io/v1/measurements"
 GP_LOCATIONS = [{"country": "RU", "asn": 8359, "limit": 1}, {"country": "RU", "asn": 3216, "limit": 1}]
-GP_MAX_TARGETS = 100
-GP_BUDGET_S = 200
+GP_MAX_TARGETS = 140
+GP_BUDGET_S = 260
 
 def _gp_post(target, port):
     body = {"type": "ping", "target": target, "locations": GP_LOCATIONS,
@@ -879,6 +879,7 @@ def auto_profile(remarks, cfgs, desc, pin=False, probe_interval="3m", lte=False)
 def top_profile(remarks, cfgs, desc, fallback):
     """TOP LTE group: burstObservatory (30 s, 3 samples) + leastLoad balancer, fallbackTag = proven VK relay (srv-001)."""
     cfgs = [fallback] + [c for c in cfgs if c is not fallback]
+    cfgs = cfgs[:15]   # max 15, pinned VK relay stays first
     obs = [c.outbound(f"srv-{i:03d}", pin_ip=getattr(c, "entry_ip", None)) for i, c in enumerate(cfgs, 1)]
     cfg = _base_config(remarks, obs, {"balancerTag": "auto"}, desc,
         balancers=[{"tag": "auto", "selector": ["srv-"], "fallbackTag": "srv-001",
@@ -943,7 +944,7 @@ def main():
     ap.add_argument("--auto-white-extra", type=int, default=80, help="non-CIDR RU-source servers appended to the LTE profile")
     ap.add_argument("--auto-white", type=int, default=300, help="max servers in the AUTO LTE (whitelist) profile")
     ap.add_argument("--auto-out", default="vladimir-vpn-auto.json")
-    ap.add_argument("--group-size", type=int, default=25, help="servers per LTE AUTO group")
+    ap.add_argument("--group-size", type=int, default=15, help="max servers per AUTO/ТОП balancer group")
     ap.add_argument("--timeout", type=int, default=8)
     ap.add_argument("--tries", type=int, default=3)
     ap.add_argument("--min-ok", type=int, default=2)
@@ -971,26 +972,6 @@ def main():
     if args.max_candidates: wc = wc[:args.max_candidates]
     wgood, wvalid = test_all(xray, wc, args, log)
     b_ch, white_acc = pick_white(wvalid, wgood, geo, cidr, args.n_white, log)
-    # ---- Russian vantage: drop LTE candidates that no RU node can reach
-    # pinned relays and proven АВТО-1/3 entry IPs (PROVEN_A / PROVEN_B) are always kept
-    rep_ru = {}
-    try:
-        tgt = [f"{c.entry_ip}:{c.port}" for c in white_acc if c.entry_ip]
-        ru = ru_precheck(tgt, os.path.join(HERE, "ru-check.json"), log)
-        pinned_ips = set(CONFIRMED) | set(PROVEN_A) | set(PROVEN_B)
-        bad = {f"{c.entry_ip}:{c.port}" for c in white_acc if c.entry_ip and ru.get(f"{c.entry_ip}:{c.port}") is False
-               and c.entry_ip not in pinned_ips and "pinned" not in c.sources}
-        checked = {t for t in tgt if t in ru}
-        if checked and len(bad) > 0.7 * len(checked):
-            log(f"  RU pre-check looks broken ({len(bad)} of {len(checked)} failed): filter skipped (fail open)")
-            bad = set()
-        elif bad:
-            white_acc = [c for c in white_acc if f"{c.entry_ip}:{c.port}" not in bad]
-            b_ch = [c for c in b_ch if f"{c.entry_ip}:{c.port}" not in bad]
-            log(f"  RU pre-check: dropped {len(bad)} unreachable-from-Russia targets; white_acc now {len(white_acc)}")
-        rep_ru = {"checked": len(checked), "pass": sum(1 for t in checked if ru[t]), "dropped": len(bad)}
-    except Exception as e:
-        log(f"  RU pre-check error (ignored): {e}"); rep_ru = {"error": str(e)[:100]}
     white_keys = {c.key for c in wc}
     # ---- Wi-Fi pool
     log("== pool wifi")
@@ -998,6 +979,35 @@ def main():
     if args.max_candidates: fc = fc[:args.max_candidates]
     fgood, _ = test_all(xray, fc, args, log)
     w_ch, wifi_pool = pick_wifi(fgood, geo, args.n)
+    rep_ru = {}
+    # ==== STRICT RU RULE (Vladimir, 2026-12-09): keep only servers confirmed reachable from Russia (Globalping MTS/Beeline probes)
+    #      and, for Wi-Fi, servers with reality/xhttp transports (better against DPI). Fewer working servers beat many dead ones.
+    try:
+        def _tgt(c):
+            ip = getattr(c, "entry_ip", None) or (c.info[2] if c.info else None) or resolve(c.host)
+            return f"{ip}:{c.port}"
+        wtgt = [_tgt(c) for c in white_acc]
+        ftgt = [_tgt(c) for c in wifi_pool]
+        ru = ru_precheck(list(dict.fromkeys(wtgt + ftgt)), os.path.join(HERE, "ru-check.json"), log)
+        keep_ips = set(CONFIRMED) | set(PROVEN_A) | set(PROVEN_B)
+        def _ru_pass(c):
+            t = _tgt(c)
+            return ru.get(t) is True or (t.rsplit(":", 1)[0] in keep_ips) or ("pinned" in c.sources)
+        def _dpi_resist(c):
+            return (c.q.get("security") == "reality") or (c.q.get("type") == "xhttp")
+        if len(ru) >= 10:           # otherwise fail open (API trouble)
+            w_before, f_before = len(white_acc), len(wifi_pool)
+            white_acc = [c for c in white_acc if _ru_pass(c)]
+            b_keep = [c for c in b_ch if _ru_pass(c)]
+            if b_keep: b_ch = b_keep
+            wifi_pool = [c for c in wifi_pool if _ru_pass(c) and _dpi_resist(c)]
+            w_ch = [c for c in w_ch if c in wifi_pool] or wifi_pool[:args.n]
+            log(f"  STRICT RU: white {w_before}->{len(white_acc)}, wifi {f_before}->{len(wifi_pool)} (RU-confirmed + reality/xhttp)")
+            rep_ru["strict"] = {"white_before": w_before, "white_after": len(white_acc), "wifi_before": f_before, "wifi_after": len(wifi_pool)}
+        else:
+            log(f"  STRICT RU: only {len(ru)} RU results known -> filter skipped (fail open)")
+    except Exception as e:
+        log(f"  STRICT RU error (ignored): {e}")
     now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=3)))
     lines, report = [], []
     for k, c in enumerate(w_ch, 1):
@@ -1098,21 +1108,26 @@ def main():
     top_ok.sort(key=lambda c: (-top_score(c), c.lat if getattr(c, "lat", None) else 99999))
     relay = next((c for c in white_acc if c.entry_ip == CONFIRMED[0]), None) or next((c for c in white_acc if c.entry_ip in CONFIRMED), None)
     top_rest = [c for c in top_ok if c is not relay]
-    TS = 17
+    TS = 14   # plus the pinned VK relay prepended by top_profile = 15 max
     ntop = min(4, max(1, round(len(top_rest) / TS))) if len(top_rest) >= 8 else 0
-    top_groups = [top_rest[i::ntop] for i in range(ntop)] if ntop else []     # round-robin: every group gets a mix of best ranks
+    top_groups = [top_rest[i::ntop][:14] for i in range(ntop)] if ntop else []     # round-robin, then cap at 14 (+ pinned relay = 15)
     top_new = sum(1 for g in top_groups for c in g if c.entry_ip not in proven_all)
     log(f"  TOP LTE: {len(top_ok)} qualified, {len(top_groups)} groups, sizes {[len(g) for g in top_groups]}, new (not in proven lists) {top_new}")
     jprofiles = []
     def add_groups(base, cfgs, desc, pin, gsize=None):
         if len(cfgs) < 3: return
-        ng = max(1, round(len(cfgs) / (gsize or args.group_size))); size = -(-len(cfgs) // ng)
-        groups = [cfgs[i:i + size] for i in range(0, len(cfgs), size)]
+        cap = gsize or args.group_size
+        groups = [cfgs[i:i + cap] for i in range(0, len(cfgs), cap)]
         for gi, grp in enumerate(groups, 1):
             name = base if len(groups) == 1 else base.replace("АВТО ", f"АВТО-{gi} ", 1)
             jprofiles.append(auto_profile(name, grp, f"{desc}: {len(grp)} серверов (группа {gi}/{len(groups)}), обновлено {now:%d.%m %H:%M} МСК",
                                           pin=pin, probe_interval="1m", lte=pin))
-    add_groups("🌐 АВТО Wi-Fi", auto_wifi_cfgs, "авто-выбор лучшего по пингу", False, gsize=30)
+    add_groups("🌐 АВТО Wi-Fi", auto_wifi_cfgs, "авто-выбор лучшего по пингу", False, gsize=15)
+    def pin_first(cfgs, ip="185.86.147.158"):
+        pin = [c for c in cfgs if getattr(c, "entry_ip", None) == ip]
+        rest = [c for c in cfgs if getattr(c, "entry_ip", None) != ip]
+        return (pin[:1] + rest)[:15]
+    g1, g2, g3, g4 = pin_first(g1), pin_first(g2), pin_first(g3), pin_first(g4)
     if relay is not None:
         for ti, g in enumerate(top_groups, 1):
             jprofiles.append(top_profile(f"📱 ТОП LTE-{ti}", g, f"{len(g)+1} серверов: лучшие источники белых списков + шаблон рабочих узлов; "
