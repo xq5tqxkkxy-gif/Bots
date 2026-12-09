@@ -586,6 +586,70 @@ def pick_wifi(good, geo, n, fast_ms=2500):
     chosen.sort(key=lambda c: c.lat)
     return chosen, good
 
+# ---------------------------------------------------------------- Russian-vantage pre-check (check-host.net)
+RU_NODES = ["ru1.node.check-host.net", "ru2.node.check-host.net", "ru3.node.check-host.net", "ru4.node.check-host.net", "ru5.node.check-host.net"]
+RU_CACHE_TTL = 6 * 3600
+RU_MAX_CHECKS = 150
+RU_BUDGET_S = 330            # total time budget for the pre-check
+RU_HEADERS = {"Accept": "application/json", "User-Agent": "Mozilla/5.0 (selector)"}
+
+def _ch_get(url, timeout=20):
+    return json.load(urllib.request.urlopen(urllib.request.Request(url, headers=RU_HEADERS), timeout=timeout))
+
+def ru_precheck(targets, cache_path, log):
+    """targets: ordered list of 'ip:port'. Returns {target: True/False} for checked ones (True = at least one RU node connected).
+       Cached 6 h in ru-check.json. Fails open: any API trouble -> returns what is known, never raises."""
+    cache = {}
+    try:
+        cache = json.load(open(cache_path, encoding="utf-8"))
+    except Exception:
+        cache = {}
+    now_ts = time.time()
+    res = {t: bool(v["ok"]) for t, v in cache.items() if now_ts - v.get("ts", 0) < RU_CACHE_TTL}
+    todo = [t for t in dict.fromkeys(targets) if t not in res][:RU_MAX_CHECKS]
+    log(f"  RU pre-check: {len(res)} cached, {len(todo)} to check via check-host.net")
+    t0, started, errors = time.time(), {}, 0
+    try:
+        qs = "&".join("node=" + n for n in RU_NODES)
+        for t in todo:
+            if time.time() - t0 > RU_BUDGET_S * 0.45: break
+            try:
+                r = _ch_get(f"https://check-host.net/check-tcp?host={t}&{qs}")
+                if r.get("ok") and r.get("request_id"): started[t] = r["request_id"]; errors = 0
+                else: errors += 1
+            except Exception as e:
+                errors += 1; log(f"    check-host start error for {t}: {str(e)[:80]}")
+            if errors >= 3:
+                log("    check-host.net errors/rate-limit: pre-check skipped (fail open)"); break
+            time.sleep(0.8)
+        pend = dict(started)
+        done_ts = time.time()
+        while pend and time.time() - t0 < RU_BUDGET_S:
+            time.sleep(4)
+            for t, rid in list(pend.items()):
+                try:
+                    r = _ch_get(f"https://check-host.net/check-result/{rid}")
+                except Exception:
+                    continue
+                if not r or (any(v is None for v in r.values()) and time.time() - done_ts < 25):
+                    continue
+                ok = any(isinstance(v, list) and v and isinstance(v[0], dict) and "time" in v[0] for v in r.values())
+                allfail = all(isinstance(v, list) and v and isinstance(v[0], dict) and "error" in v[0] for v in r.values() if v is not None) \
+                          and any(v is not None for v in r.values())
+                if ok or allfail:
+                    res[t] = ok; cache[t] = {"ok": ok, "ts": time.time()}
+                pend.pop(t, None)
+                time.sleep(0.2)
+    except Exception as e:
+        log(f"    RU pre-check aborted: {e}")
+    try:
+        json.dump({k: v for k, v in cache.items() if now_ts - v.get("ts", 0) < 7 * 86400}, open(cache_path, "w", encoding="utf-8"), indent=0)
+    except Exception:
+        pass
+    fresh = [t for t in todo if t in res]
+    log(f"  RU pre-check: {len(fresh)}/{len(todo)} newly checked, pass {sum(1 for t in fresh if res[t])}, fail {sum(1 for t in fresh if not res[t])}")
+    return res
+
 def pick_white(cands, good, geo, cidr, n, log):
     """Whitelist pool. Accept a server if
          (A) it passes the real xray test from here AND its entry IP is plausible for a white list
@@ -775,6 +839,25 @@ def main():
     if args.max_candidates: wc = wc[:args.max_candidates]
     wgood, wvalid = test_all(xray, wc, args, log)
     b_ch, white_acc = pick_white(wvalid, wgood, geo, cidr, args.n_white, log)
+    # ---- Russian vantage: drop LTE candidates that no RU node can reach (pinned relays are always kept)
+    rep_ru = {}
+    try:
+        tgt = [f"{c.entry_ip}:{c.port}" for c in white_acc if c.entry_ip]
+        ru = ru_precheck(tgt, os.path.join(HERE, "ru-check.json"), log)
+        pinned_ips = set(CONFIRMED)
+        bad = {f"{c.entry_ip}:{c.port}" for c in white_acc if c.entry_ip and ru.get(f"{c.entry_ip}:{c.port}") is False
+               and c.entry_ip not in pinned_ips and "pinned" not in c.sources}
+        checked = {t for t in tgt if t in ru}
+        if checked and len(bad) > 0.7 * len(checked):
+            log(f"  RU pre-check looks broken ({len(bad)} of {len(checked)} failed): filter skipped (fail open)")
+            bad = set()
+        elif bad:
+            white_acc = [c for c in white_acc if f"{c.entry_ip}:{c.port}" not in bad]
+            b_ch = [c for c in b_ch if f"{c.entry_ip}:{c.port}" not in bad]
+            log(f"  RU pre-check: dropped {len(bad)} unreachable-from-Russia targets; white_acc now {len(white_acc)}")
+        rep_ru = {"checked": len(checked), "pass": sum(1 for t in checked if ru[t]), "dropped": len(bad)}
+    except Exception as e:
+        log(f"  RU pre-check error (ignored): {e}"); rep_ru = {"error": str(e)[:100]}
     white_keys = {c.key for c in wc}
     # ---- Wi-Fi pool
     log("== pool wifi")
@@ -912,6 +995,7 @@ def main():
     for (lab, c, pool), line in zip(report, lines):
         jprofiles.append(single_profile(lab, c, lte=(pool == "white")))
     json.dump(jprofiles, open(args.auto_out, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+    rep["ru_precheck"] = rep_ru
     rep["auto_wifi_servers"] = len(auto_wifi_cfgs); rep["auto_white_servers"] = len(auto_white_cfgs)
     rep["auto_white_real_tested"] = sum(1 for c in auto_white_cfgs if c.how == "real")
     rep["auto_white_ru_source_tcp"] = sum(1 for c in auto_white_cfgs if c.how != "real")

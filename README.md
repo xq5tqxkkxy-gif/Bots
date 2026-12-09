@@ -91,3 +91,10 @@ plus "прочие" groups. Big general lists (PulseProxy, FreeProxyList, kort08
 ## ТОП LTE groups
 `📱 ТОП LTE-1..N`: ranked (best whitelist-dedicated source + pattern of nodes that work on Tele2: proven IP / working /24 / VK-Selectel-Cloud.ru-Yandex hoster / in white CIDR), ~20 servers each,
 round-robin so every group has a mix of ranks. burstObservatory (30 s, 3 samples) + leastLoad balancer, fallback = VK relay 185.86.147.158 (pinned-relays.txt).
+
+## Проверка из России (check-host.net)
+Перед сборкой LTE-групп `selector.py` проверяет TCP-доступность входного IP:порт с российских узлов check-host.net (ru1–ru5: Москва, Санкт-Петербург).
+Сервер проходит, если подключился хотя бы один RU-узел; недоступные со всех RU-узлов отбрасываются (закреплённые реле 185.86.147.x — никогда).
+Не больше 150 проверок за запуск, бюджет ≈5,5 мин, результаты кешируются на 6 часов в `ru-check.json`.
+Если API отвечает ошибкой/лимитом или «проваливается» >70% целей — фильтр пропускается (fail open), защита от перезаписи сохраняется.
+Важно: узлы check-host — дата-центры, а не мобильная сеть Tele2, поэтому проверка отсекает заведомо мёртвые адреса, но не гарантирует работу в режиме белых списков.
