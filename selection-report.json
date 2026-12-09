@@ -1,10 +1,10 @@
 {
- "updated_msk": "2026-12-09 04:45",
- "wifi_candidates": 325,
- "wifi_working": 211,
- "white_candidates": 378,
- "white_real_tested": 7,
- "white_ru_source_tcp": 23,
+ "updated_msk": "2026-12-09 06:45",
+ "wifi_candidates": 1288,
+ "wifi_working": 952,
+ "white_candidates": 356,
+ "white_real_tested": 9,
+ "white_ru_source_tcp": 21,
  "servers": [
   {
    "label": "📱 Белые списки 01 · VK (RU-источник)",
@@ -32,14 +32,12 @@
    "proto": "vless",
    "host": "185.86.147.204",
    "port": 14443,
-   "exit_country": "NL",
+   "exit_country": "RU",
    "entry_country": "RU",
    "latency_ms": null,
    "ok": 0,
-   "source": "apex-bs",
+   "source": "pinned",
    "sources": [
-    "apex-bs",
-    "apex-plain-bs",
     "kort-vless",
     "pinned"
    ],
@@ -50,52 +48,7 @@
    "ip": "185.86.147.204"
   },
   {
-   "label": "📱 Белые списки 03 · Selectel → 🇩🇪",
-   "pool": "white",
-   "proto": "vless",
-   "host": "37.9.4.138",
-   "port": 443,
-   "exit_country": "DE",
-   "entry_country": "RU",
-   "latency_ms": 1021,
-   "ok": 3,
-   "source": "zieng-wl",
-   "sources": [
-    "apex-bs",
-    "apex-plain-bs",
-    "zieng-lite",
-    "zieng-wl"
-   ],
-   "how": "real",
-   "in_operator_whitelist_cidr": true,
-   "t2": false,
-   "asn": "JSC Selectel",
-   "ip": "37.9.4.138"
-  },
-  {
-   "label": "📱 Белые списки 04 · Selectel (RU-источник)",
-   "pool": "white",
-   "proto": "vless",
-   "host": "185.189.195.19",
-   "port": 443,
-   "exit_country": "RU",
-   "entry_country": "RU",
-   "latency_ms": null,
-   "ok": 0,
-   "source": "apex-bs",
-   "sources": [
-    "apex-bs",
-    "apex-plain-bs",
-    "subzio-wl"
-   ],
-   "how": "hoster+tcp",
-   "in_operator_whitelist_cidr": true,
-   "t2": false,
-   "asn": "JSC Selectel",
-   "ip": "185.189.195.19"
-  },
-  {
-   "label": "📱 Белые списки 05 · Selectel (RU-источник)",
+   "label": "📱 Белые списки 03 · Selectel (RU-источник)",
    "pool": "white",
    "proto": "vless",
    "host": "31.131.251.35",
@@ -115,7 +68,7 @@
    "ip": "31.131.251.35"
   },
   {
-   "label": "📱 Белые списки 06 · VK (RU-источник)",
+   "label": "📱 Белые списки 04 · VK (RU-источник)",
    "pool": "white",
    "proto": "trojan",
    "host": "185.86.145.134",
@@ -135,7 +88,27 @@
    "ip": "185.86.145.134"
   },
   {
-   "label": "📱 Белые списки 07 · Selectel (RU-источник)",
+   "label": "📱 Белые списки 05 · Selectel (RU-источник)",
+   "pool": "white",
+   "proto": "vless",
+   "host": "185.189.195.19",
+   "port": 443,
+   "exit_country": "RU",
+   "entry_country": "RU",
+   "latency_ms": null,
+   "ok": 0,
+   "source": "subzio-wl",
+   "sources": [
+    "subzio-wl"
+   ],
+   "how": "hoster+tcp",
+   "in_operator_whitelist_cidr": true,
+   "t2": false,
+   "asn": "JSC Selectel",
+   "ip": "185.189.195.19"
+  },
+  {
+   "label": "📱 Белые списки 06 · Selectel (RU-источник)",
    "pool": "white",
    "proto": "vless",
    "host": "185.91.52.63",
@@ -155,27 +128,49 @@
    "ip": "185.91.52.63"
   },
   {
-   "label": "📱 Белые списки 08 · Selectel (RU-источник)",
+   "label": "📱 Белые списки 07 · VK → 🇩🇪",
    "pool": "white",
    "proto": "vless",
-   "host": "46.182.24.234",
-   "port": 443,
-   "exit_country": "RU",
+   "host": "185.86.145.39",
+   "port": 12358,
+   "exit_country": "DE",
    "entry_country": "RU",
-   "latency_ms": null,
-   "ok": 0,
-   "source": "apex-bs",
+   "latency_ms": 957,
+   "ok": 3,
+   "source": "splate-white",
    "sources": [
     "apex-bs",
     "apex-plain-bs",
-    "avia-all",
-    "subzio-wl"
+    "splate-white",
+    "zieng-lite",
+    "zieng-wl"
    ],
-   "how": "hoster+tcp",
+   "how": "real",
    "in_operator_whitelist_cidr": true,
    "t2": false,
-   "asn": "JSC Selectel",
-   "ip": "46.182.24.234"
+   "asn": "LLC VK",
+   "ip": "185.86.145.39"
+  },
+  {
+   "label": "📱 Белые списки 08 · VK → 🇳🇱",
+   "pool": "white",
+   "proto": "vless",
+   "host": "185.86.147.241",
+   "port": 443,
+   "exit_country": "NL",
+   "entry_country": "RU",
+   "latency_ms": 745,
+   "ok": 3,
+   "source": "apex-bs",
+   "sources": [
+    "apex-bs",
+    "apex-plain-bs"
+   ],
+   "how": "real",
+   "in_operator_whitelist_cidr": true,
+   "t2": false,
+   "asn": "LLC VK",
+   "ip": "185.86.147.241"
   },
   {
    "label": "📱 Белые списки 09 · VK (RU-источник)",
@@ -200,50 +195,7 @@
    "ip": "185.86.144.32"
   },
   {
-   "label": "📱 Белые списки 10 · Selectel (RU-источник)",
-   "pool": "white",
-   "proto": "vless",
-   "host": "81.163.22.175",
-   "port": 4443,
-   "exit_country": "DE",
-   "entry_country": "RU",
-   "latency_ms": null,
-   "ok": 0,
-   "source": "apex-bs",
-   "sources": [
-    "apex-bs",
-    "apex-plain-bs",
-    "subzio-wl"
-   ],
-   "how": "hoster+tcp",
-   "in_operator_whitelist_cidr": true,
-   "t2": false,
-   "asn": "JSC Selectel",
-   "ip": "81.163.22.175"
-  },
-  {
-   "label": "📱 Белые списки 11 · VK (RU-источник)",
-   "pool": "white",
-   "proto": "vless",
-   "host": "185.86.144.225",
-   "port": 443,
-   "exit_country": "AT",
-   "entry_country": "RU",
-   "latency_ms": null,
-   "ok": 0,
-   "source": "avia-ru-cidr",
-   "sources": [
-    "avia-all",
-    "avia-ru-cidr"
-   ],
-   "how": "hoster+tcp+tls",
-   "in_operator_whitelist_cidr": true,
-   "t2": false,
-   "asn": "LLC VK",
-   "ip": "185.86.144.225"
-  },
-  {
-   "label": "📱 Белые списки 12 · VK (RU-источник)",
+   "label": "📱 Белые списки 10 · VK (RU-источник)",
    "pool": "white",
    "proto": "vless",
    "host": "109.120.188.1",
@@ -264,7 +216,7 @@
    "ip": "109.120.188.1"
   },
   {
-   "label": "📱 Белые списки 13 · VK (RU-источник)",
+   "label": "📱 Белые списки 11 · VK (RU-источник)",
    "pool": "white",
    "proto": "vless",
    "host": "185.86.147.77",
@@ -285,7 +237,28 @@
    "ip": "185.86.147.77"
   },
   {
-   "label": "📱 Белые списки 14 · Selectel (RU-источник)",
+   "label": "📱 Белые списки 12 · VK (RU-источник)",
+   "pool": "white",
+   "proto": "vless",
+   "host": "cdn175.whitenetwork.cloud",
+   "port": 48449,
+   "exit_country": "DE",
+   "entry_country": "RU",
+   "latency_ms": null,
+   "ok": 0,
+   "source": "apex-bs",
+   "sources": [
+    "apex-bs",
+    "apex-plain-bs"
+   ],
+   "how": "hoster+tcp",
+   "in_operator_whitelist_cidr": true,
+   "t2": false,
+   "asn": "LLC VK",
+   "ip": "185.86.147.108"
+  },
+  {
+   "label": "📱 Белые списки 13 · Selectel (RU-источник)",
    "pool": "white",
    "proto": "vless",
    "host": "185.91.52.241",
@@ -306,7 +279,7 @@
    "ip": "185.91.52.241"
   },
   {
-   "label": "📱 Белые списки 15 · Selectel (RU-источник)",
+   "label": "📱 Белые списки 14 · Selectel (RU-источник)",
    "pool": "white",
    "proto": "vless",
    "host": "31.129.42.117",
@@ -326,7 +299,7 @@
    "ip": "31.129.42.117"
   },
   {
-   "label": "📱 Белые списки 16 · Selectel (RU-источник)",
+   "label": "📱 Белые списки 15 · Selectel (RU-источник)",
    "pool": "white",
    "proto": "vless",
    "host": "37.9.4.10",
@@ -346,7 +319,7 @@
    "ip": "37.9.4.10"
   },
   {
-   "label": "📱 Белые списки 17 · Yandex.Cloud (RU-источник)",
+   "label": "📱 Белые списки 16 · Yandex.Cloud (RU-источник)",
    "pool": "white",
    "proto": "vless",
    "host": "51.250.41.199",
@@ -366,7 +339,7 @@
    "ip": "51.250.41.199"
   },
   {
-   "label": "📱 Белые списки 18 · VK (RU-источник)",
+   "label": "📱 Белые списки 17 · VK (RU-источник)",
    "pool": "white",
    "proto": "vless",
    "host": "185.86.145.55",
@@ -386,7 +359,7 @@
    "ip": "185.86.145.55"
   },
   {
-   "label": "📱 Белые списки 19 · VK (RU-источник)",
+   "label": "📱 Белые списки 18 · VK (RU-источник)",
    "pool": "white",
    "proto": "vless",
    "host": "217.16.29.234",
@@ -406,7 +379,7 @@
    "ip": "217.16.29.234"
   },
   {
-   "label": "📱 Белые списки 20 · Selectel (RU-источник)",
+   "label": "📱 Белые списки 19 · Selectel (RU-источник)",
    "pool": "white",
    "proto": "vless",
    "host": "5.188.72.82",
@@ -426,27 +399,7 @@
    "ip": "5.188.72.82"
   },
   {
-   "label": "📱 Белые списки 21 · VK (RU-источник)",
-   "pool": "white",
-   "proto": "vless",
-   "host": "185.86.145.39",
-   "port": 7448,
-   "exit_country": "RU",
-   "entry_country": "RU",
-   "latency_ms": null,
-   "ok": 0,
-   "source": "kort-vless",
-   "sources": [
-    "kort-vless"
-   ],
-   "how": "hoster+tcp+tls",
-   "in_operator_whitelist_cidr": true,
-   "t2": false,
-   "asn": "LLC VK",
-   "ip": "185.86.145.39"
-  },
-  {
-   "label": "📱 Белые списки 22 · VK (RU-источник)",
+   "label": "📱 Белые списки 20 · VK (RU-источник)",
    "pool": "white",
    "proto": "vless",
    "host": "cdn396.whitenw.net",
@@ -466,7 +419,7 @@
    "ip": "185.86.145.216"
   },
   {
-   "label": "📱 Белые списки 23 · VK (RU-источник)",
+   "label": "📱 Белые списки 21 · VK (RU-источник)",
    "pool": "white",
    "proto": "vless",
    "host": "krossh-nyxaet-emae.whitenw.net",
@@ -486,21 +439,88 @@
    "ip": "185.86.145.119"
   },
   {
-   "label": "📱 Белые списки 24 · VK → 🇩🇪",
+   "label": "📱 Белые списки 22 · Selectel (RU-источник)",
+   "pool": "white",
+   "proto": "vless",
+   "host": "46.182.24.234",
+   "port": 443,
+   "exit_country": "DE",
+   "entry_country": "RU",
+   "latency_ms": null,
+   "ok": 0,
+   "source": "subzio-wl",
+   "sources": [
+    "subzio-wl"
+   ],
+   "how": "hoster+tcp",
+   "in_operator_whitelist_cidr": true,
+   "t2": false,
+   "asn": "JSC Selectel",
+   "ip": "46.182.24.234"
+  },
+  {
+   "label": "📱 Белые списки 23 · Selectel (RU-источник)",
+   "pool": "white",
+   "proto": "vless",
+   "host": "81.163.22.175",
+   "port": 4443,
+   "exit_country": "DE",
+   "entry_country": "RU",
+   "latency_ms": null,
+   "ok": 0,
+   "source": "subzio-wl",
+   "sources": [
+    "subzio-wl"
+   ],
+   "how": "hoster+tcp",
+   "in_operator_whitelist_cidr": true,
+   "t2": false,
+   "asn": "JSC Selectel",
+   "ip": "81.163.22.175"
+  },
+  {
+   "label": "📱 Белые списки 24 · Cloud.ru → 🇳🇱",
+   "pool": "white",
+   "proto": "vless",
+   "host": "176.108.250.177",
+   "port": 1443,
+   "exit_country": "NL",
+   "entry_country": "RU",
+   "latency_ms": 502,
+   "ok": 3,
+   "source": "splate-white",
+   "sources": [
+    "apex-bs",
+    "apex-plain-bs",
+    "avia-all",
+    "avia-ru-cidr",
+    "igareck-cidr",
+    "igareck-mobile-wl",
+    "splate-white"
+   ],
+   "how": "real",
+   "in_operator_whitelist_cidr": false,
+   "t2": false,
+   "asn": "Cloud.ru",
+   "ip": "176.108.250.177"
+  },
+  {
+   "label": "📱 Белые списки 25 · VK → 🇩🇪",
    "pool": "white",
    "proto": "vless",
    "host": "37.139.42.179",
    "port": 443,
    "exit_country": "DE",
    "entry_country": "RU",
-   "latency_ms": 2431,
-   "ok": 3,
-   "source": "kizyak-v8",
+   "latency_ms": 1760,
+   "ok": 2,
+   "source": "splate-white",
    "sources": [
     "apex-bs",
     "apex-plain-bs",
     "kizyak-v8",
     "kort-vless",
+    "splate-white",
     "subzio-wl"
    ],
    "how": "real",
@@ -510,14 +530,14 @@
    "ip": "37.139.42.179"
   },
   {
-   "label": "📱 Белые списки 25 · VK → 🇩🇪",
+   "label": "📱 Белые списки 26 · VK → 🇩🇪",
    "pool": "white",
    "proto": "vless",
    "host": "168.113.142.147",
    "port": 2443,
    "exit_country": "DE",
    "entry_country": "RU",
-   "latency_ms": 913,
+   "latency_ms": 714,
    "ok": 3,
    "source": "splate-white",
    "sources": [
@@ -533,19 +553,20 @@
    "ip": "168.113.142.147"
   },
   {
-   "label": "📱 Белые списки 26 · Selectel → 🇫🇮",
+   "label": "📱 Белые списки 27 · Selectel → 🇫🇮",
    "pool": "white",
    "proto": "vless",
    "host": "81.177.219.9",
    "port": 443,
    "exit_country": "FI",
    "entry_country": "RU",
-   "latency_ms": 783,
+   "latency_ms": 613,
    "ok": 3,
    "source": "apex-bs",
    "sources": [
     "apex-bs",
-    "apex-plain-bs"
+    "apex-plain-bs",
+    "avia-all"
    ],
    "how": "real",
    "in_operator_whitelist_cidr": false,
@@ -554,19 +575,42 @@
    "ip": "81.177.219.9"
   },
   {
-   "label": "📱 Белые списки 27 · VK → 🇫🇷",
+   "label": "📱 Белые списки 28 · VK → 🇳🇱",
+   "pool": "white",
+   "proto": "vless",
+   "host": "90.156.215.169",
+   "port": 5011,
+   "exit_country": "NL",
+   "entry_country": "RU",
+   "latency_ms": 699,
+   "ok": 3,
+   "source": "splate-white",
+   "sources": [
+    "apex-bs",
+    "apex-plain-bs",
+    "splate-white"
+   ],
+   "how": "real",
+   "in_operator_whitelist_cidr": false,
+   "t2": false,
+   "asn": "LLC VK",
+   "ip": "90.156.215.169"
+  },
+  {
+   "label": "📱 Белые списки 29 · VK → 🇫🇷",
    "pool": "white",
    "proto": "vless",
    "host": "160.5.217.252",
    "port": 5011,
    "exit_country": "FR",
    "entry_country": "RU",
-   "latency_ms": 1006,
+   "latency_ms": 760,
    "ok": 3,
-   "source": "apex-bs",
+   "source": "splate-white",
    "sources": [
     "apex-bs",
-    "apex-plain-bs"
+    "apex-plain-bs",
+    "splate-white"
    ],
    "how": "real",
    "in_operator_whitelist_cidr": false,
@@ -575,77 +619,36 @@
    "ip": "160.5.217.252"
   },
   {
-   "label": "📱 Белые списки 28 · VK → 🇩🇪",
+   "label": "📱 Белые списки 30 · Selectel → 🇪🇸",
    "pool": "white",
    "proto": "vless",
-   "host": "160.5.219.150",
-   "port": 2443,
-   "exit_country": "DE",
+   "host": "84.38.177.187",
+   "port": 6443,
+   "exit_country": "ES",
    "entry_country": "RU",
-   "latency_ms": 907,
+   "latency_ms": 783,
    "ok": 3,
    "source": "splate-white",
    "sources": [
+    "apex-bs",
+    "apex-plain-bs",
     "splate-white"
    ],
    "how": "real",
    "in_operator_whitelist_cidr": false,
    "t2": false,
-   "asn": "LLC VK",
-   "ip": "160.5.219.150"
-  },
-  {
-   "label": "📱 Белые списки 29 · VK → 🇳🇱",
-   "pool": "white",
-   "proto": "vless",
-   "host": "168.113.142.110",
-   "port": 444,
-   "exit_country": "NL",
-   "entry_country": "RU",
-   "latency_ms": 1184,
-   "ok": 3,
-   "source": "kort-rusni",
-   "sources": [
-    "kort-rusni"
-   ],
-   "how": "real",
-   "in_operator_whitelist_cidr": false,
-   "t2": false,
-   "asn": "LLC VK",
-   "ip": "168.113.142.110"
-  },
-  {
-   "label": "📱 Белые списки 30 · VK (RU-источник)",
-   "pool": "white",
-   "proto": "vless",
-   "host": "213.219.212.164",
-   "port": 80,
-   "exit_country": "BD",
-   "entry_country": "RU",
-   "latency_ms": null,
-   "ok": 0,
-   "source": "igareck-cidr",
-   "sources": [
-    "igareck-cidr",
-    "igareck-cidr-checked",
-    "igareck-mobile-wl",
-    "kort-vless"
-   ],
-   "how": "ru-src+tcp+tls",
-   "in_operator_whitelist_cidr": false,
-   "t2": false,
-   "asn": "LLC VK",
-   "ip": "213.219.212.164"
+   "asn": "JSC Selectel",
+   "ip": "84.38.177.187"
   },
   {
    "label": "🌐 WiFi 01 🇺🇸 United States",
    "pool": "wifi",
    "proto": "ss",
-   "host": "23.150.152.38",
+   "host": "38.91.100.39",
    "port": 19999,
    "exit_country": "US",
    "entry_country": "US",
-   "latency_ms": 60,
+   "latency_ms": 49,
    "ok": 3,
    "source": "wifi-pool",
    "sources": [
@@ -655,57 +658,17 @@
    "in_operator_whitelist_cidr": null,
    "t2": false,
    "asn": "GTHost",
-   "ip": "23.150.152.38"
+   "ip": "38.91.100.39"
   },
   {
-   "label": "🌐 WiFi 02 🇨🇦 Canada",
-   "pool": "wifi",
-   "proto": "vmess",
-   "host": "158.51.123.34",
-   "port": 443,
-   "exit_country": "CA",
-   "entry_country": "CA",
-   "latency_ms": 246,
-   "ok": 3,
-   "source": "igareck-mobile",
-   "sources": [
-    "igareck-mobile"
-   ],
-   "how": "real",
-   "in_operator_whitelist_cidr": null,
-   "t2": false,
-   "asn": "GLOBALTELEHOST Corp.",
-   "ip": "158.51.123.34"
-  },
-  {
-   "label": "🌐 WiFi 03 🇳🇱 Netherlands",
+   "label": "🌐 WiFi 02 🇬🇧 United Kingdom (CDN)",
    "pool": "wifi",
    "proto": "vless",
-   "host": "31.58.182.10",
+   "host": "172.64.144.147",
    "port": 443,
-   "exit_country": "NL",
-   "entry_country": "DE",
-   "latency_ms": 309,
-   "ok": 3,
-   "source": "wifi-pool",
-   "sources": [
-    "wifi-pool"
-   ],
-   "how": "real",
-   "in_operator_whitelist_cidr": null,
-   "t2": false,
-   "asn": "Tube-Hosting",
-   "ip": "31.58.182.10"
-  },
-  {
-   "label": "🌐 WiFi 04 🇩🇪 Germany",
-   "pool": "wifi",
-   "proto": "vless",
-   "host": "c2a3fcg.de27.hopnode.icu",
-   "port": 443,
-   "exit_country": "DE",
-   "entry_country": "GB",
-   "latency_ms": 316,
+   "exit_country": "GB",
+   "entry_country": null,
+   "latency_ms": 69,
    "ok": 3,
    "source": "igareck-full",
    "sources": [
@@ -714,120 +677,160 @@
    "how": "real",
    "in_operator_whitelist_cidr": null,
    "t2": false,
-   "asn": "TOV Bitiora",
-   "ip": "84.75.64.62"
+   "asn": "Cloudflare, Inc.",
+   "ip": "172.64.144.147"
   },
   {
-   "label": "🌐 WiFi 05 🇵🇱 Poland",
+   "label": "🌐 WiFi 03 🇩🇪 Germany (CDN)",
    "pool": "wifi",
    "proto": "vless",
-   "host": "2.56.126.133",
-   "port": 777,
-   "exit_country": "PL",
-   "entry_country": "CY",
-   "latency_ms": 343,
-   "ok": 3,
-   "source": "wifi-pool",
-   "sources": [
-    "wifi-pool"
-   ],
-   "how": "real",
-   "in_operator_whitelist_cidr": null,
-   "t2": false,
-   "asn": "NetCrafters OU",
-   "ip": "2.56.126.133"
-  },
-  {
-   "label": "🌐 WiFi 06 🇯🇵 Japan",
-   "pool": "wifi",
-   "proto": "ss",
-   "host": "8.216.0.168",
-   "port": 5555,
-   "exit_country": "JP",
-   "entry_country": "JP",
-   "latency_ms": 344,
-   "ok": 3,
-   "source": "wifi-pool",
-   "sources": [
-    "wifi-pool"
-   ],
-   "how": "real",
-   "in_operator_whitelist_cidr": null,
-   "t2": false,
-   "asn": "Alibaba (US) Technology Co., Ltd.",
-   "ip": "8.216.0.168"
-  },
-  {
-   "label": "🌐 WiFi 07 🇪🇪 Estonia",
-   "pool": "wifi",
-   "proto": "vless",
-   "host": "31.77.138.120",
+   "host": "104.16.149.244",
    "port": 8443,
-   "exit_country": "EE",
-   "entry_country": "FI",
-   "latency_ms": 352,
+   "exit_country": "DE",
+   "entry_country": null,
+   "latency_ms": 70,
    "ok": 3,
-   "source": "wifi-pool",
+   "source": "igareck-full",
    "sources": [
-    "wifi-pool"
+    "igareck-full"
    ],
    "how": "real",
    "in_operator_whitelist_cidr": null,
    "t2": false,
-   "asn": "Andris Jakovlevs",
-   "ip": "31.77.138.120"
+   "asn": "Cloudflare, Inc.",
+   "ip": "104.16.149.244"
   },
   {
-   "label": "🌐 WiFi 08 🇷🇸 Serbia",
+   "label": "🌐 WiFi 04 🇸🇬 Singapore (CDN)",
    "pool": "wifi",
    "proto": "vless",
-   "host": "store-s73x.sagereef.org",
+   "host": "104.21.70.21",
    "port": 443,
-   "exit_country": "RS",
-   "entry_country": "RS",
-   "latency_ms": 413,
+   "exit_country": "SG",
+   "entry_country": null,
+   "latency_ms": 71,
    "ok": 3,
-   "source": "wifi-pool",
+   "source": "igareck-full",
    "sources": [
-    "wifi-pool"
+    "igareck-full"
    ],
    "how": "real",
    "in_operator_whitelist_cidr": null,
    "t2": false,
-   "asn": "MAXKO d.o.o.",
-   "ip": "150.40.126.39"
+   "asn": "Cloudflare, Inc.",
+   "ip": "104.21.70.21"
   },
   {
-   "label": "🌐 WiFi 09 🇨🇭 Switzerland",
+   "label": "🌐 WiFi 05 🇨🇦 Canada (CDN)",
    "pool": "wifi",
    "proto": "vless",
-   "host": "fcbda2g.ch1.h1clayd.click",
+   "host": "104.18.34.16",
    "port": 443,
-   "exit_country": "CH",
-   "entry_country": "GB",
-   "latency_ms": 416,
+   "exit_country": "CA",
+   "entry_country": null,
+   "latency_ms": 74,
+   "ok": 3,
+   "source": "igareck-full",
+   "sources": [
+    "igareck-full"
+   ],
+   "how": "real",
+   "in_operator_whitelist_cidr": null,
+   "t2": false,
+   "asn": "Cloudflare, Inc.",
+   "ip": "104.18.34.16"
+  },
+  {
+   "label": "🌐 WiFi 06 🇳🇱 Netherlands (CDN)",
+   "pool": "wifi",
+   "proto": "vless",
+   "host": "104.17.147.22",
+   "port": 2053,
+   "exit_country": "NL",
+   "entry_country": null,
+   "latency_ms": 77,
+   "ok": 3,
+   "source": "igareck-full",
+   "sources": [
+    "igareck-full"
+   ],
+   "how": "real",
+   "in_operator_whitelist_cidr": null,
+   "t2": false,
+   "asn": "Cloudflare, Inc.",
+   "ip": "104.17.147.22"
+  },
+  {
+   "label": "🌐 WiFi 07 🇯🇵 Japan (CDN)",
+   "pool": "wifi",
+   "proto": "vless",
+   "host": "104.16.244.34",
+   "port": 2053,
+   "exit_country": "JP",
+   "entry_country": null,
+   "latency_ms": 83,
+   "ok": 3,
+   "source": "igareck-full",
+   "sources": [
+    "igareck-full"
+   ],
+   "how": "real",
+   "in_operator_whitelist_cidr": null,
+   "t2": false,
+   "asn": "Cloudflare, Inc.",
+   "ip": "104.16.244.34"
+  },
+  {
+   "label": "🌐 WiFi 08 🇮🇩 ID (CDN)",
+   "pool": "wifi",
+   "proto": "vless",
+   "host": "kozel.cc.cd",
+   "port": 443,
+   "exit_country": "ID",
+   "entry_country": null,
+   "latency_ms": 183,
    "ok": 3,
    "source": "igareck-mobile",
    "sources": [
     "igareck-full",
-    "igareck-mobile",
-    "wifi-pool"
+    "igareck-mobile"
    ],
    "how": "real",
    "in_operator_whitelist_cidr": null,
    "t2": false,
-   "asn": "TOV Bitiora",
-   "ip": "84.75.64.42"
+   "asn": "Cloudflare, Inc.",
+   "ip": "172.67.160.50"
   },
   {
-   "label": "🌐 WiFi 10 🇬🇧 United Kingdom",
+   "label": "🌐 WiFi 09 🇫🇷 France",
    "pool": "wifi",
-   "proto": "ss",
-   "host": "142.202.51.22",
-   "port": 19999,
-   "exit_country": "GB",
-   "entry_country": "GB",
-   "latency_ms": 441,
+   "proto": "vless",
+   "host": "222.167.237.177",
+   "port": 443,
+   "exit_country": "FR",
+   "entry_country": "US",
+   "latency_ms": 226,
+   "ok": 3,
+   "source": "igareck-full",
+   "sources": [
+    "igareck-full",
+    "splate-vless"
+   ],
+   "how": "real",
+   "in_operator_whitelist_cidr": null,
+   "t2": false,
+   "asn": "Effective Internet Technologies Edpk",
+   "ip": "222.167.237.177"
+  },
+  {
+   "label": "🌐 WiFi 10 🇵🇱 Poland",
+   "pool": "wifi",
+   "proto": "vless",
+   "host": "images.happylumenplot.org",
+   "port": 443,
+   "exit_country": "PL",
+   "entry_country": "PL",
+   "latency_ms": 241,
    "ok": 3,
    "source": "wifi-pool",
    "sources": [
@@ -836,12 +839,12 @@
    "how": "real",
    "in_operator_whitelist_cidr": null,
    "t2": false,
-   "asn": "GTHost",
-   "ip": "142.202.51.22"
+   "asn": "MEVSPACE sp. z o.o.",
+   "ip": "80.47.20.4"
   }
  ],
- "auto_wifi_servers": 211,
- "auto_white_servers": 84,
- "auto_white_real_tested": 40,
- "auto_white_ru_source_tcp": 44
+ "auto_wifi_servers": 300,
+ "auto_white_servers": 74,
+ "auto_white_real_tested": 42,
+ "auto_white_ru_source_tcp": 32
 }
