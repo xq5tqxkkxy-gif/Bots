@@ -1,38 +1,48 @@
 {
- "updated_msk": "2026-12-09 10:59",
+ "updated_msk": "2026-12-09 13:04",
  "source": "igareck/vpn-configs-for-russia",
  "wifi": {
-  "tested_good": 181,
-  "ru_ok": 153,
+  "tested_good": 171,
+  "ru_ok": 140,
   "selected": 12
  },
  "lte": {
-  "candidates": 57,
-  "box_verified": 30,
+  "candidates": 87,
+  "box_verified": 80,
   "selected": 12,
   "pinned": 2
  },
- "ru_results": 83,
+ "ru_results": 109,
  "ru_strict": true,
  "servers": [
   {
    "group": "wifi",
-   "host": "qvk5au-nl.happy-cozy.com",
+   "host": "142.111.17.243",
    "port": 443,
-   "ip": "195.189.98.101",
-   "kind": "vless/grpc/reality",
+   "ip": "142.111.17.243",
+   "kind": "vless/tcp/reality",
    "src": "BLACK_VLESS_RUS_mobile.txt",
-   "latency_ms": 387,
+   "latency_ms": 106,
    "ru_ok": true
   },
   {
    "group": "wifi",
-   "host": "de.tlsov.pro",
-   "port": 443,
-   "ip": "89.106.72.243",
-   "kind": "vless/tcp/reality",
+   "host": "us-chi-01.theunknows.com",
+   "port": 9445,
+   "ip": "163.192.194.96",
+   "kind": "vless/xhttp/reality",
+   "src": "BLACK_VLESS_RUS_mobile.txt",
+   "latency_ms": 276,
+   "ru_ok": true
+  },
+  {
+   "group": "wifi",
+   "host": "demsnp.welnax.ir",
+   "port": 2087,
+   "ip": "172.67.207.3",
+   "kind": "vless/xhttp/tls",
    "src": "BLACK_VLESS_RUS.txt",
-   "latency_ms": 501,
+   "latency_ms": 539,
    "ru_ok": true
   },
   {
@@ -42,27 +52,7 @@
    "ip": "172.67.207.3",
    "kind": "vless/xhttp/tls",
    "src": "BLACK_VLESS_RUS.txt",
-   "latency_ms": 509,
-   "ru_ok": true
-  },
-  {
-   "group": "wifi",
-   "host": "196.240.6.120",
-   "port": 443,
-   "ip": "196.240.6.120",
-   "kind": "vless/xhttp/tls",
-   "src": "BLACK_VLESS_RUS.txt",
-   "latency_ms": 516,
-   "ru_ok": true
-  },
-  {
-   "group": "wifi",
-   "host": "demsnp.welnax.ir",
-   "port": 2087,
-   "ip": "104.21.50.146",
-   "kind": "vless/xhttp/tls",
-   "src": "BLACK_VLESS_RUS.txt",
-   "latency_ms": 516,
+   "latency_ms": 546,
    "ru_ok": true
   },
   {
@@ -71,47 +61,67 @@
    "port": 2087,
    "ip": "104.21.50.146",
    "kind": "vless/xhttp/tls",
-   "src": "BLACK_VLESS_RUS_mobile.txt",
-   "latency_ms": 527,
-   "ru_ok": true
-  },
-  {
-   "group": "wifi",
-   "host": "87.76.164.4",
-   "port": 443,
-   "ip": "87.76.164.4",
-   "kind": "vless/tcp/reality",
-   "src": "BLACK_VLESS_RUS_mobile.txt",
-   "latency_ms": 540,
-   "ru_ok": true
-  },
-  {
-   "group": "wifi",
-   "host": "storage-finland.peregrine-sub.net",
-   "port": 25353,
-   "ip": "84.75.64.127",
-   "kind": "vless/tcp/reality",
    "src": "BLACK_VLESS_RUS.txt",
-   "latency_ms": 637,
+   "latency_ms": 552,
    "ru_ok": true
   },
   {
    "group": "wifi",
-   "host": "a67a39g.us12.safetunn.shop",
+   "host": "qvk5au-nl.happy-cozy.com",
    "port": 443,
-   "ip": "84.75.64.46",
+   "ip": "195.189.98.101",
    "kind": "vless/grpc/reality",
    "src": "BLACK_VLESS_RUS_mobile.txt",
-   "latency_ms": 694,
+   "latency_ms": 576,
    "ru_ok": true
   },
   {
    "group": "wifi",
-   "host": "ee-tcp.h1.vpnprime.ru",
+   "host": "89.106.86.69",
    "port": 443,
-   "ip": "84.75.64.124",
-   "kind": "vless/raw/reality",
+   "ip": "89.106.86.69",
+   "kind": "vless/tcp/reality",
+   "src": "BLACK_VLESS_RUS_mobile.txt",
+   "latency_ms": 620,
+   "ru_ok": true
+  },
+  {
+   "group": "wifi",
+   "host": "cdn-nl.theunknows.com",
+   "port": 8448,
+   "ip": "134.98.135.68",
+   "kind": "vless/xhttp/reality",
+   "src": "BLACK_VLESS_RUS_mobile.txt",
+   "latency_ms": 661,
+   "ru_ok": true
+  },
+  {
+   "group": "wifi",
+   "host": "217.60.30.12",
+   "port": 443,
+   "ip": "217.60.30.12",
+   "kind": "vless/tcp/reality",
    "src": "BLACK_VLESS_RUS.txt",
+   "latency_ms": 677,
+   "ru_ok": true
+  },
+  {
+   "group": "wifi",
+   "host": "84.75.64.248",
+   "port": 443,
+   "ip": "84.75.64.248",
+   "kind": "vless/grpc/reality",
+   "src": "BLACK_VLESS_RUS.txt",
+   "latency_ms": 710,
+   "ru_ok": true
+  },
+  {
+   "group": "wifi",
+   "host": "de-fra-01.theunknows.com",
+   "port": 8448,
+   "ip": "130.61.74.249",
+   "kind": "vless/xhttp/reality",
+   "src": "BLACK_VLESS_RUS_mobile.txt",
    "latency_ms": 724,
    "ru_ok": true
   },
@@ -122,17 +132,7 @@
    "ip": "84.75.64.239",
    "kind": "vless/tcp/reality",
    "src": "BLACK_VLESS_RUS.txt",
-   "latency_ms": 742,
-   "ru_ok": true
-  },
-  {
-   "group": "wifi",
-   "host": "6eceedt.tr2.safetunn.shop",
-   "port": 443,
-   "ip": "84.75.64.246",
-   "kind": "vless/raw/reality",
-   "src": "BLACK_VLESS_RUS_mobile.txt",
-   "latency_ms": 765,
+   "latency_ms": 807,
    "ru_ok": true
   },
   {
@@ -157,32 +157,92 @@
   },
   {
    "group": "lte",
-   "host": "mxc.mtmajestic.space",
+   "host": "212.233.122.241",
    "port": 443,
-   "ip": "83.166.238.173",
-   "kind": "vless/raw/reality",
-   "src": "WHITE-CIDR-RU-checked.txt",
-   "latency_ms": 874,
-   "ru_ok": true
-  },
-  {
-   "group": "lte",
-   "host": "rowan.gaznw.my",
-   "port": 443,
-   "ip": "217.16.31.193",
+   "ip": "212.233.122.241",
    "kind": "vless/tcp/reality",
    "src": "WHITE-CIDR-RU-checked.txt",
-   "latency_ms": 1308,
+   "latency_ms": 1143,
    "ru_ok": true
   },
   {
    "group": "lte",
-   "host": "196.240.125.237",
+   "host": "87.239.104.176",
+   "port": 13443,
+   "ip": "87.239.104.176",
+   "kind": "vless/tcp/reality",
+   "src": "WHITE-CIDR-RU-checked.txt",
+   "latency_ms": 1393,
+   "ru_ok": true
+  },
+  {
+   "group": "lte",
+   "host": "178.170.177.213",
+   "port": 443,
+   "ip": "178.170.177.213",
+   "kind": "vless/xhttp/tls",
+   "src": "Vless-Reality-White-Lists-Rus-Mobile.txt",
+   "latency_ms": 412,
+   "ru_ok": true
+  },
+  {
+   "group": "lte",
+   "host": "45.67.215.217",
+   "port": 443,
+   "ip": "45.67.215.217",
+   "kind": "vless/xhttp/tls",
+   "src": "Vless-Reality-White-Lists-Rus-Mobile.txt",
+   "latency_ms": 563,
+   "ru_ok": true
+  },
+  {
+   "group": "lte",
+   "host": "196.240.125.29",
    "port": 8443,
-   "ip": "196.240.125.237",
+   "ip": "196.240.125.29",
    "kind": "vless/tcp/tls",
    "src": "Vless-Reality-White-Lists-Rus-Mobile.txt",
-   "latency_ms": 589,
+   "latency_ms": 597,
+   "ru_ok": true
+  },
+  {
+   "group": "lte",
+   "host": "se.menzyla.ru",
+   "port": 443,
+   "ip": "95.174.95.10",
+   "kind": "vless/xhttp/reality",
+   "src": "Vless-Reality-White-Lists-Rus-Mobile.txt",
+   "latency_ms": 986,
+   "ru_ok": true
+  },
+  {
+   "group": "lte",
+   "host": "95.174.95.10",
+   "port": 443,
+   "ip": "95.174.95.10",
+   "kind": "vless/xhttp/reality",
+   "src": "Vless-Reality-White-Lists-Rus-Mobile.txt",
+   "latency_ms": 993,
+   "ru_ok": true
+  },
+  {
+   "group": "lte",
+   "host": "5.178.87.63",
+   "port": 8583,
+   "ip": "5.178.87.63",
+   "kind": "vless/tcp/reality",
+   "src": "Vless-Reality-White-Lists-Rus-Mobile.txt",
+   "latency_ms": 1020,
+   "ru_ok": true
+  },
+  {
+   "group": "lte",
+   "host": "94.228.120.27",
+   "port": 443,
+   "ip": "94.228.120.27",
+   "kind": "vless/tcp/reality",
+   "src": "Vless-Reality-White-Lists-Rus-Mobile.txt",
+   "latency_ms": 1075,
    "ru_ok": true
   },
   {
@@ -192,67 +252,7 @@
    "ip": "95.129.236.149",
    "kind": "vless/ws/tls",
    "src": "Vless-Reality-White-Lists-Rus-Mobile.txt",
-   "latency_ms": 887,
-   "ru_ok": true
-  },
-  {
-   "group": "lte",
-   "host": "45.151.182.38",
-   "port": 33813,
-   "ip": "45.151.182.38",
-   "kind": "vless/xhttp/reality",
-   "src": "Vless-Reality-White-Lists-Rus-Mobile.txt",
-   "latency_ms": 2003,
-   "ru_ok": true
-  },
-  {
-   "group": "lte",
-   "host": "217.16.31.193",
-   "port": 443,
-   "ip": "217.16.31.193",
-   "kind": "vless/tcp/reality",
-   "src": "WHITE-CIDR-RU-checked.txt",
-   "latency_ms": null,
-   "ru_ok": true
-  },
-  {
-   "group": "lte",
-   "host": "217.16.31.193",
-   "port": 52265,
-   "ip": "217.16.31.193",
-   "kind": "vless/grpc/reality",
-   "src": "WHITE-CIDR-RU-checked.txt",
-   "latency_ms": null,
-   "ru_ok": true
-  },
-  {
-   "group": "lte",
-   "host": "168.113.180.81",
-   "port": 443,
-   "ip": "168.113.180.81",
-   "kind": "vless/grpc/reality",
-   "src": "Vless-Reality-White-Lists-Rus-Mobile.txt",
-   "latency_ms": null,
-   "ru_ok": true
-  },
-  {
-   "group": "lte",
-   "host": "ss.bb.dopus.club",
-   "port": 443,
-   "ip": "168.113.180.81",
-   "kind": "vless/grpc/reality",
-   "src": "Vless-Reality-White-Lists-Rus-Mobile.txt",
-   "latency_ms": null,
-   "ru_ok": true
-  },
-  {
-   "group": "lte",
-   "host": "185.175.44.85",
-   "port": 443,
-   "ip": "185.175.44.85",
-   "kind": "vless/tcp/reality",
-   "src": "Vless-Reality-White-Lists-Rus-Mobile.txt",
-   "latency_ms": null,
+   "latency_ms": 1141,
    "ru_ok": true
   }
  ]
