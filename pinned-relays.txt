@@ -1,0 +1,2 @@
+vless://33a468c0-c006-4d27-a720-3e8a4b529040@185.86.147.158:443?security=tls&sni=portal.rerowros.ru&alpn=http%2F1.1&fp=firefox&type=ws&path=%2Frgws%3Fx%3Dpl2&encryption=none
+vless://c63fbb55-fe82-482c-9b87-7d250ac58a39@185.86.147.204:14443?type=ws&security=tls&encryption=none&sni=ras.rtkdvbr.cc&fp=firefox&alpn=http%2F1.1&path=%2Feuapws

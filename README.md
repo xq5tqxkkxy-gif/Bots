@@ -87,3 +87,7 @@ domains (`.ru/.su/.рф`, `geosite:category-ru`) go plain direct without fragmen
 `selector.py` emits four AUTO LTE groups: АВТО-1 / АВТО-3 = server types confirmed on Tele2 (PROVEN_A / PROVEN_B IPs, topped up with similar ones),
 АВТО-2 = other VK/Yandex/CIDR servers, АВТО-4 = NEW servers of the same kind (VK / Selectel / Cloud.ru / Yandex hosters or proven ASNs),
 plus "прочие" groups. Big general lists (PulseProxy, FreeProxyList, kort0881) are scanned only for servers in whitelisted hosters.
+
+## ТОП LTE groups
+`📱 ТОП LTE-1..N`: ranked (best whitelist-dedicated source + pattern of nodes that work on Tele2: proven IP / working /24 / VK-Selectel-Cloud.ru-Yandex hoster / in white CIDR), ~20 servers each,
+round-robin so every group has a mix of ranks. burstObservatory (30 s, 3 samples) + leastLoad balancer, fallback = VK relay 185.86.147.158 (pinned-relays.txt).

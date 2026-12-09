@@ -48,6 +48,11 @@ SOURCES = {
                            "https://codeberg.org/zieng2/wl/raw/branch/main/vless_universal.txt"],
         "apex-bs":        mirrors(APEX, "subs/main/alive_bs.txt"),
         "avia-ru-cidr":   mirrors(AVIA, "ru_configs.txt"),
+        "pinned":         ["file:pinned-relays.txt"],     # VK relays confirmed on Tele2 (185.86.147.x): always in the pool
+        "igareck-cidr-checked": mirrors(IG, "WHITE-CIDR-RU-checked.txt", True),
+        "zieng-lite":     ["https://raw.githubusercontent.com/zieng2/wl/main/vless_lite.txt"],
+        "kort-rusni-local": ["https://raw.githubusercontent.com/kort0881/vpn-vless-configs-russia/main/data/githubmirror/ru-sni-local/vless.txt"],
+        "apex-plain-bs":  mirrors(APEX, "subs/main/alive_plain_bs.txt"),
         "subzio-wl":      ["https://raw.githubusercontent.com/Subzio/subzio/main/WHITE_LIST_PROXY_COLLECTION.txt"],
         # big general lists: scanned only for servers in whitelisted hosters (VK/Yandex/Selectel/Cloud.ru/CDNvideo)
         "pulse-3":        ["https://raw.githubusercontent.com/pie-with-jam/PulseProxy/main/githubmirror/3.txt"],
@@ -63,7 +68,7 @@ SOURCES = {
 #   kizyak: "tested for bypassing white lists on the territory of RF".
 # NO public source found so far explicitly marks configs as Tele2 (T2); if one ever does (remark contains T2/Tele2),
 # the label gets "(T2)" and the config is ranked first.
-RU_CHECKED = {"splate-white", "kizyak-v8", "igareck-cidr", "igareck-mobile-wl"}
+RU_CHECKED = {"pinned", "splate-white", "kizyak-v8", "igareck-cidr", "igareck-mobile-wl", "igareck-cidr-checked"}
 T2_RE = re.compile(r"(?i)tele2|теле2|(?<![A-Za-zА-Яа-я0-9])[tт]2(?![A-Za-zА-Яа-я0-9])")
 # union of operator white-list CIDRs (hxehex/russia-mobile-internet-whitelist, mirrored by kort0881/russia-whitelist)
 CIDR_URLS = ["https://raw.githubusercontent.com/kort0881/russia-whitelist/main/data/upstream/cidrwhitelist.txt",
@@ -677,6 +682,18 @@ def auto_profile(remarks, cfgs, desc, pin=False, probe_interval="3m", lte=False)
                      "probeInterval": probe_interval, "enableConcurrency": True},
         balancers=[{"tag": "auto", "selector": ["srv-"], "strategy": {"type": "leastPing"}, "fallbackTag": tags[0]}], lte=lte)
 
+def top_profile(remarks, cfgs, desc, fallback):
+    """TOP LTE group: burstObservatory (30 s, 3 samples) + leastLoad balancer, fallbackTag = proven VK relay (srv-001)."""
+    cfgs = [fallback] + [c for c in cfgs if c is not fallback]
+    obs = [c.outbound(f"srv-{i:03d}", pin_ip=getattr(c, "entry_ip", None)) for i, c in enumerate(cfgs, 1)]
+    cfg = _base_config(remarks, obs, {"balancerTag": "auto"}, desc,
+        balancers=[{"tag": "auto", "selector": ["srv-"], "fallbackTag": "srv-001",
+                    "strategy": {"type": "leastLoad", "settings": {"expected": 3, "maxRTT": "2500ms", "tolerance": 0.2,
+                                                                    "baselines": ["1200ms", "2500ms"]}}}], lte=True)
+    cfg["burstObservatory"] = {"subjectSelector": ["srv-"], "pingConfig": {
+        "destination": "https://www.gstatic.com/generate_204", "connectivity": "", "interval": "30s", "sampling": 3, "timeout": "5s"}}
+    return cfg
+
 def single_profile(remarks, c, desc=None, lte=False):
     return _base_config(remarks, [c.outbound("proxy")], {"outboundTag": "proxy"}, desc, lte=lte)
 
@@ -846,6 +863,29 @@ def main():
         proven = [c for c in g1 + g2 + g3]
         g4 = g4 + proven[:max(0, 12 - len(g4))]
     auto_white_cfgs = g1 + g2 + g3 + g4
+    # ---- TOP LTE: best whitelist-dedicated sources x pattern of the nodes that work on Tele2 (own ranking, may reuse proven nodes)
+    SRC_W = {"pinned": 9, "igareck-cidr-checked": 6, "igareck-cidr": 5, "igareck-mobile-wl": 5, "splate-white": 4, "kizyak-v8": 4, "kort-rusni-local": 4,
+             "kort-rusni": 3, "zieng-lite": 3, "zieng-wl": 3, "apex-bs": 3, "apex-plain-bs": 3, "avia-ru-cidr": 2, "kort-vless": 1, "subzio-wl": 1}
+    proven_all = set(PROVEN_A + PROVEN_B + PROVEN_C)
+    def top_score(c):
+        sc = max([SRC_W.get(x, 1) for x in c.sources] or [0]) + 0.5 * (len(c.sources) - 1)
+        if c.entry_ip in proven_all: sc += 8
+        if _b24(c.entry_ip) in work_blocks: sc += 4
+        if c.hoster and c.in_cidr: sc += 3
+        elif c.hoster: sc += 2
+        if c.in_cidr: sc += 1
+        if c.how == "real": sc += 2
+        if (c.q.get("security") if c.proto in ("vless", "trojan") else "") == "tls": sc += 0.5
+        return sc
+    top_ok = [c for c in white_acc if c.in_cidr or c.hoster or _b24(c.entry_ip) in work_blocks]
+    top_ok.sort(key=lambda c: (-top_score(c), c.lat if getattr(c, "lat", None) else 99999))
+    relay = next((c for c in white_acc if c.entry_ip == CONFIRMED[0]), None) or next((c for c in white_acc if c.entry_ip in CONFIRMED), None)
+    top_rest = [c for c in top_ok if c is not relay]
+    TS = 17
+    ntop = min(4, max(1, round(len(top_rest) / TS))) if len(top_rest) >= 8 else 0
+    top_groups = [top_rest[i::ntop] for i in range(ntop)] if ntop else []     # round-robin: every group gets a mix of best ranks
+    top_new = sum(1 for g in top_groups for c in g if c.entry_ip not in proven_all)
+    log(f"  TOP LTE: {len(top_ok)} qualified, {len(top_groups)} groups, sizes {[len(g) for g in top_groups]}, new (not in proven lists) {top_new}")
     jprofiles = []
     def add_groups(base, cfgs, desc, pin, gsize=None):
         if len(cfgs) < 3: return
@@ -856,6 +896,10 @@ def main():
             jprofiles.append(auto_profile(name, grp, f"{desc}: {len(grp)} серверов (группа {gi}/{len(groups)}), обновлено {now:%d.%m %H:%M} МСК",
                                           pin=pin, probe_interval="1m", lte=pin))
     add_groups("🌐 АВТО Wi-Fi", auto_wifi_cfgs, "авто-выбор лучшего по пингу", False, gsize=30)
+    if relay is not None:
+        for ti, g in enumerate(top_groups, 1):
+            jprofiles.append(top_profile(f"📱 ТОП LTE-{ti}", g, f"{len(g)+1} серверов: лучшие источники белых списков + шаблон рабочих узлов; "
+                f"burstObservatory 30с + leastLoad, запасной — проверенное реле VK; обновлено {now:%d.%m %H:%M} МСК", relay))
     for nm, g, d in (("📱 АВТО-1 LTE (белые списки)", g1, "проверенный на Tele2 тип (VK, DDoS-Guard, G-Core, GTHost и др.)"),
                      ("📱 АВТО-2 LTE (белые списки)", g2, "VK/Яндекс/прочие в белых CIDR"),
                      ("📱 АВТО-3 LTE (белые списки)", g3, "проверенный на Tele2 тип (Selectel, VK, Cloud.ru, Timeweb и др.)"),
