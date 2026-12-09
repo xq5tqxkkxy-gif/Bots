@@ -411,26 +411,95 @@ def flag_to_iso(fl):
     return "".join(chr(ord(ch) - 0x1F1E6 + 65) for ch in fl)
 
 # ---------------------------------------------------------------- main
+# ---------------------------------------------------------------- public Telegram channels (web preview https://t.me/s/<channel>, no login)
+TG_CHANNELS = ["vlesstrojan", "SOSkeyNET", "proxy_mtm", "v2ray_collector", "slivpodpisokvpnv2", "VlessConfig", "PrivateVPNs"]
+TG_PAGES = 2
+TG_SUB_MAX = 8                 # followed subscription URLs per channel
+TG_SUB_BYTES = 3_000_000
+TG_FRESH_H = 24
+TG_CFG_RE = re.compile(r"(?:vless|vmess|trojan|(?<![A-Za-z0-9])ss)://[^\s<>\"']+?(?=(?:vless|vmess|trojan|(?<![A-Za-z0-9])ss)://|[\s<>\"']|$)")
+TG_SUB_RE = re.compile(r"https://(?:raw\.githubusercontent\.com/|gist\.githubusercontent\.com/|gist\.github\.com/[^\s\"<>]+/raw|pastebin\.com/raw/|github\.com/[^/\s\"<>]+/[^/\s\"<>]+/raw/)[^\s\"<>']+")
+
+def _tg_get(url, limit=None, timeout=12):
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read(limit).decode("utf-8", "ignore") if limit else r.read().decode("utf-8", "ignore")
+
+def fetch_tg(channel, log):
+    """Returns (config links, fresh links set). Public web preview only; any error -> what we have so far."""
+    import html as _html
+    links, fresh, subs = [], set(), []
+    now = datetime.datetime.now(datetime.timezone.utc)
+    url = f"https://t.me/s/{channel}"
+    try:
+        for _ in range(TG_PAGES):
+            page = _tg_get(url)
+            ids = [int(x) for x in re.findall(r'data-post="' + re.escape(channel) + r'/(\d+)"', page, re.I)]
+            for block in re.split(r'(?=<div class="tgme_widget_message_wrap)', page)[1:]:
+                tm = re.search(r'<time datetime="([^"]+)"', block)
+                is_fresh = False
+                if tm:
+                    try:
+                        dt = datetime.datetime.fromisoformat(tm.group(1).replace("Z", "+00:00"))
+                        is_fresh = (now - dt).total_seconds() < TG_FRESH_H * 3600
+                    except Exception:
+                        pass
+                txt = _html.unescape(re.sub(r"<br\s*/?>", "\n", block))
+                for u in TG_CFG_RE.findall(re.sub(r"<[^>]+>", " ", txt)):
+                    u = u.strip().rstrip(".,;)")
+                    links.append(u)
+                    if is_fresh: fresh.add(u)
+                for u in TG_SUB_RE.findall(txt):
+                    u = u.rstrip(".,;)").replace("&amp;", "&")
+                    if u not in subs: subs.append((u, is_fresh))
+            if not ids: break
+            url = f"https://t.me/s/{channel}?before={min(ids)}"
+    except Exception as e:
+        log(f"    tg {channel}: {str(e)[:80]} (skipped quietly)")
+    nsub = 0
+    for u, is_fresh in subs[:TG_SUB_MAX]:
+        try:
+            body = _tg_get(u, TG_SUB_BYTES, timeout=15)
+            got = decode_sub(body)
+            links += got; nsub += 1
+            if is_fresh: fresh.update(got)
+        except Exception:
+            continue
+    log(f"    tg {channel}: {len(links)} links ({len(fresh)} fresh <{TG_FRESH_H}h), {nsub}/{len(subs)} subscription URLs followed")
+    return links, fresh
+
 def collect(pool, log):
     seen, out, stats = {}, [], {}
-    for name, urls in SOURCES[pool].items():
+    sources = list(SOURCES[pool].items())
+    if pool == "white":
+        sources += [(f"tg-{ch}", [f"tg:{ch}"]) for ch in TG_CHANNELS]
+    fresh_links = set()
+    for name, urls in sources:
         try:
-            text, used = fetch(urls)
+            if urls[0].startswith("tg:"):
+                lines, fr = fetch_tg(urls[0][3:], log)
+                fresh_links |= fr; used = "t.me/s"
+                text = ""
+            else:
+                text, used = fetch(urls)
         except Exception as e:
             log(f"  [{pool}] {name}: FAILED {e}"); stats[name] = 0; continue
-        lines = decode_sub(text)
-        if name in SCAN_ONLY and HOSTERS and HOSTERS.nets:
+        if not urls[0].startswith("tg:"): lines = decode_sub(text)
+        if (name in SCAN_ONLY or name.startswith("tg-")) and HOSTERS and HOSTERS.nets:
             cs = [Cfg(l) for l in lines]
             cs = [c for c in cs if not c.is_placeholder() and c.proto not in ("hysteria2", "hy2", "tuic")]
             with cf.ThreadPoolExecutor(120) as ex:
                 ips = list(ex.map(lambda c: resolve(c.host), cs))
-            lines = [c.uri for c, ip in zip(cs, ips) if HOSTERS.cls(ip)]
+            lines = [c.uri for c, ip in zip(cs, ips) if HOSTERS.cls(ip) or (name.startswith("tg-") and TG_CIDR and ip and TG_CIDR.contains(ip))]
+            if name.startswith("tg-"): lines = lines[:150]
         n = 0
         for l in lines:
             c = Cfg(l)
             if c.is_placeholder() or c.proto in ("hysteria2", "hy2", "tuic"):
                 continue
+            c.fresh = c.uri in fresh_links
             if c.key in seen:
+                if c.uri in fresh_links: seen[c.key].fresh = True
                 seen[c.key].sources.add(name)
                 if T2_RE.search(c.remark): seen[c.key].t2 = True
                 continue
@@ -444,6 +513,7 @@ HOSTER_ASNS = {"VK": [47764, 47541, 28709, 57973, 62033], "YANDEX": [13238, 2003
                "SELECTEL": [49505, 50340], "CLOUDRU": [208677]}   # Selectel / Cloud.ru: same type as nodes in the LTE groups that work on Tele2
 SCAN_ONLY = {"subzio-wl", "pulse-3", "nikita-3", "kort-vless", "kort-rusni", "avia-all"}      # huge foreign-heavy lists: keep only entries hosted in VK / Yandex / CDNvideo ranges
 HOSTERS = None
+TG_CIDR = None          # set in main(): Telegram-sourced servers are pre-filtered by white-list CIDR / RU hoster
 # entry IPs confirmed working by the user on Tele2 whitelist LTE (Aksay, 2026-12-09): best first
 CONFIRMED = ["185.86.147.158", "185.86.147.204"]
 
@@ -596,6 +666,59 @@ RU_HEADERS = {"Accept": "application/json", "User-Agent": "Mozilla/5.0 (selector
 def _ch_get(url, timeout=20):
     return json.load(urllib.request.urlopen(urllib.request.Request(url, headers=RU_HEADERS), timeout=timeout))
 
+# Globalping (api.globalping.io, free, no key; 250 probe-tests/hour per IP): TCP ping from Russian mobile/eyeball probes.
+# Probes that exist (2026-12): MTS AS8359 (Novosibirsk, Rostov-on-Don), Vimpelcom/Beeline AS3216 (Volgograd) / AS8402 (Kaliningrad).
+# NOTE: magic "Tele2" matches Tele2 Estonia/Sweden (AS1257) -- never use it; there are no Tele2-RU / Megafon probes.
+GP_URL = "https://api.globalping.io/v1/measurements"
+GP_LOCATIONS = [{"country": "RU", "asn": 8359, "limit": 1}, {"country": "RU", "asn": 3216, "limit": 1}]
+GP_MAX_TARGETS = 100
+GP_BUDGET_S = 200
+
+def _gp_post(target, port):
+    body = {"type": "ping", "target": target, "locations": GP_LOCATIONS,
+            "measurementOptions": {"protocol": "TCP", "port": int(port), "packets": 2}}
+    req = urllib.request.Request(GP_URL, data=json.dumps(body).encode(), method="POST",
+                                 headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0 (selector)"})
+    resp = urllib.request.urlopen(req, timeout=20)
+    rem = resp.headers.get("X-RateLimit-Remaining")
+    return json.load(resp)["id"], (int(rem) if rem and rem.isdigit() else None)
+
+def ru_check_globalping(todo, res, cache, log):
+    """TCP-ping each 'ip:port' from RU mobile/eyeball probes. A target passes if any probe receives replies;
+       fails if all probes finished with 100% loss. Mutates res/cache. Fail open: returns quietly on any API trouble."""
+    t0, started, errors = time.time(), {}, 0
+    for t in todo[:GP_MAX_TARGETS]:
+        if time.time() - t0 > GP_BUDGET_S * 0.4: break
+        ip, _, port = t.rpartition(":")
+        try:
+            mid, rem = _gp_post(ip, port); started[t] = mid; errors = 0
+            if rem is not None and rem < 4: log("    globalping: rate limit nearly exhausted, stopping"); break
+        except urllib.error.HTTPError as e:
+            errors += 1
+            if e.code in (429, 401, 403) or e.code >= 500: log(f"    globalping HTTP {e.code}: stop (fail open)"); break
+            if e.code == 422 and not started and errors >= 2: log("    globalping: no matching RU probes"); break
+        except Exception as e:
+            errors += 1; log(f"    globalping error: {str(e)[:80]}")
+        if errors >= 3: break
+        time.sleep(0.35)
+    pend, n_ok, n_fail = dict(started), 0, 0
+    while pend and time.time() - t0 < GP_BUDGET_S:
+        time.sleep(3)
+        for t, mid in list(pend.items()):
+            try:
+                r = _ch_get(f"{GP_URL}/{mid}")
+            except Exception:
+                continue
+            if r.get("status") == "in-progress": continue
+            got = [x.get("result", {}) for x in r.get("results", [])]
+            ok = any((g.get("stats") or {}).get("rcv", 0) > 0 for g in got)
+            allfail = bool(got) and all(g.get("status") == "finished" and (g.get("stats") or {}).get("rcv", 1) == 0 for g in got)
+            if ok or allfail:
+                res[t] = ok; cache[t] = {"ok": ok, "ts": time.time(), "via": "globalping"}
+                n_ok += ok; n_fail += (not ok)
+            pend.pop(t, None)
+    log(f"  RU pre-check [globalping MTS/Beeline probes]: started {len(started)}, pass {n_ok}, fail {n_fail}, unresolved {len(pend)}")
+
 def ru_precheck(targets, cache_path, log):
     """targets: ordered list of 'ip:port'. Returns {target: True/False} for checked ones (True = at least one RU node connected).
        Cached 6 h in ru-check.json. Fails open: any API trouble -> returns what is known, never raises."""
@@ -607,7 +730,13 @@ def ru_precheck(targets, cache_path, log):
     now_ts = time.time()
     res = {t: bool(v["ok"]) for t, v in cache.items() if now_ts - v.get("ts", 0) < RU_CACHE_TTL}
     todo = [t for t in dict.fromkeys(targets) if t not in res][:RU_MAX_CHECKS]
-    log(f"  RU pre-check: {len(res)} cached, {len(todo)} to check via check-host.net")
+    log(f"  RU pre-check: {len(res)} cached, {len(todo)} to check (Globalping RU mobile probes first, then check-host.net)")
+    try:
+        ru_check_globalping(todo, res, cache, log)
+    except Exception as e:
+        log(f"    globalping aborted: {e}")
+    todo_all = todo
+    todo = [t for t in todo if t not in res]
     t0, started, errors = time.time(), {}, 0
     try:
         qs = "&".join("node=" + n for n in RU_NODES)
@@ -646,7 +775,8 @@ def ru_precheck(targets, cache_path, log):
         json.dump({k: v for k, v in cache.items() if now_ts - v.get("ts", 0) < 7 * 86400}, open(cache_path, "w", encoding="utf-8"), indent=0)
     except Exception:
         pass
-    fresh = [t for t in todo if t in res]
+    fresh = [t for t in todo_all if t in res]
+    todo = todo_all
     log(f"  RU pre-check: {len(fresh)}/{len(todo)} newly checked, pass {sum(1 for t in fresh if res[t])}, fail {sum(1 for t in fresh if not res[t])}")
     return res
 
@@ -690,7 +820,7 @@ def pick_white(cands, good, geo, cidr, n, log):
     log(f"  whitelist acceptance: real-test {sum(1 for c in acc if c.how=='real')}, "
         f"RU-source+TCP {sum(1 for c in acc if c.how!='real')} of {len(cands)} candidates")
     def key(c):
-        return (0 if c.t2 else 1, CONFIRMED.index(c.entry_ip) if c.entry_ip in CONFIRMED else 99, c.tier, 0 if c.how == "real" else 1, -len(c.sources),
+        return (0 if c.t2 else 1, CONFIRMED.index(c.entry_ip) if c.entry_ip in CONFIRMED else 99, c.tier, 0 if c.how == "real" else 1, 0 if getattr(c, "fresh", False) else 1, -len(c.sources),
                 0 if getattr(c, "tls_ok", None) else 1, c.lat if getattr(c, "lat", None) else 99999)
     acc.sort(key=key)
     chosen, hosts = [], collections.Counter()
@@ -828,6 +958,8 @@ def main():
     log("xray: " + subprocess.run([xray, "version"], capture_output=True, text=True).stdout.splitlines()[0])
     geo = Geo(os.path.join(HERE, "bin"))
     cidr = Cidr()
+    global TG_CIDR
+    TG_CIDR = cidr
     global HOSTERS
     HOSTERS = Hosters()
     log(f"whitelisted-hoster prefixes (VK/Yandex/CDNvideo): {len(HOSTERS.nets)}")
@@ -839,12 +971,13 @@ def main():
     if args.max_candidates: wc = wc[:args.max_candidates]
     wgood, wvalid = test_all(xray, wc, args, log)
     b_ch, white_acc = pick_white(wvalid, wgood, geo, cidr, args.n_white, log)
-    # ---- Russian vantage: drop LTE candidates that no RU node can reach (pinned relays are always kept)
+    # ---- Russian vantage: drop LTE candidates that no RU node can reach
+    # pinned relays and proven АВТО-1/3 entry IPs (PROVEN_A / PROVEN_B) are always kept
     rep_ru = {}
     try:
         tgt = [f"{c.entry_ip}:{c.port}" for c in white_acc if c.entry_ip]
         ru = ru_precheck(tgt, os.path.join(HERE, "ru-check.json"), log)
-        pinned_ips = set(CONFIRMED)
+        pinned_ips = set(CONFIRMED) | set(PROVEN_A) | set(PROVEN_B)
         bad = {f"{c.entry_ip}:{c.port}" for c in white_acc if c.entry_ip and ru.get(f"{c.entry_ip}:{c.port}") is False
                and c.entry_ip not in pinned_ips and "pinned" not in c.sources}
         checked = {t for t in tgt if t in ru}
@@ -948,7 +1081,7 @@ def main():
     auto_white_cfgs = g1 + g2 + g3 + g4
     # ---- TOP LTE: best whitelist-dedicated sources x pattern of the nodes that work on Tele2 (own ranking, may reuse proven nodes)
     SRC_W = {"pinned": 9, "igareck-cidr-checked": 6, "igareck-cidr": 5, "igareck-mobile-wl": 5, "splate-white": 4, "kizyak-v8": 4, "kort-rusni-local": 4,
-             "kort-rusni": 3, "zieng-lite": 3, "zieng-wl": 3, "apex-bs": 3, "apex-plain-bs": 3, "avia-ru-cidr": 2, "kort-vless": 1, "subzio-wl": 1}
+             "kort-rusni": 3, "zieng-lite": 3, "zieng-wl": 3, "apex-bs": 3, "apex-plain-bs": 3, "avia-ru-cidr": 2, "kort-vless": 1, "subzio-wl": 1, "tg-vlesstrojan": 3}
     proven_all = set(PROVEN_A + PROVEN_B + PROVEN_C)
     def top_score(c):
         sc = max([SRC_W.get(x, 1) for x in c.sources] or [0]) + 0.5 * (len(c.sources) - 1)
@@ -958,6 +1091,7 @@ def main():
         elif c.hoster: sc += 2
         if c.in_cidr: sc += 1
         if c.how == "real": sc += 2
+        if getattr(c, "fresh", False): sc += 2           # posted in Telegram within 24 h
         if (c.q.get("security") if c.proto in ("vless", "trojan") else "") == "tls": sc += 0.5
         return sc
     top_ok = [c for c in white_acc if c.in_cidr or c.hoster or _b24(c.entry_ip) in work_blocks]
